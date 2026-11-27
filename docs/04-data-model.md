@@ -2,7 +2,7 @@
 
 대상 제품: [PRD.md](../PRD.md)의 "공시로 배우는 재무제표"
 
-무엇을 저장하고 서로 어떻게 연결되는지 정한다. 저장 방식(SQLite / 파일)은 PRD의 미정 사항이므로 표 구조와 규칙만 정하고, 열 타입은 뜻만 적는다. DART 응답 항목의 이름(`corp_code`, `rcept_no`, `sj_div`, `account_id`, `thstrm_amount` 등)은 작성자가 기억으로 적었다. 구현 2단계에서 실제 응답으로 확인한 뒤 확정한다.
+무엇을 저장하고 서로 어떻게 연결되는지 정한다. 저장은 SQLite로 정했다(DECISIONS.md D-12). 열 타입은 뜻만 적었으므로 구현할 때 SQLite 타입으로 옮긴다. 금액은 INTEGER, 비율 값은 정확도를 지키도록 TEXT에 Decimal 문자열로 저장하는 것을 기본안으로 한다. DART 응답 항목의 이름(`corp_code`, `rcept_no`, `sj_div`, `account_id`, `thstrm_amount` 등)은 작성자가 기억으로 적었다. 구현 2단계에서 실제 응답으로 확인한 뒤 확정한다.
 
 ## 1. 설계의 중심 생각
 
@@ -239,7 +239,7 @@ GLOSSARY_TERM과 REQUEST_LOG는 다른 표와 선으로 이어지지 않는다. 
 
 **RATIO_DEFINITION**: 비율의 이름, 산식, 사실 문장 틀, 스스로 확인할 질문. 산식을 바꾸면 `formula_version`을 올려서, 예전 결과가 어떤 산식으로 계산됐는지 알 수 있게 한다.
 
-**DIAGNOSIS_RULE**: 오답 유형 목록. 전체 목록과 고정 문구는 [docs/05 3절](05-glossary-and-hints.md)에 있다. 예: `swapped`(분자와 분모를 뒤집음), `no_percent`(백분율로 바꾸지 않음), `prior_period`(전기 숫자를 씀), `end_balance`(평균 대신 기말 잔액), `begin_balance`(평균 대신 기초 잔액), `wrong_denominator_assets`(자본 대신 자산으로 나눔), `separate_fs`(별도재무제표 숫자), `controlling_basis`(지배기업 소유주지분 기준), `growth_current_base`(증가율 분모에 당기 값), `growth_ratio`(증가율 대신 배율).
+**DIAGNOSIS_RULE**: 오답 유형 목록. 전체 목록과 고정 문구는 [docs/05 3절](05-glossary-and-hints.md)에 있다. 예: `swapped`(분자와 분모를 뒤집음), `no_percent`(백분율로 바꾸지 않음), `prior_period`(전기 숫자를 씀), `end_balance`(평균 대신 기말 잔액), `begin_balance`(평균 대신 기초 잔액), `wrong_denominator_assets`(자본 대신 자산으로 나눔), `separate_fs`(별도재무제표 숫자), `controlling_basis`(지배기업 소유주지분 기준), `growth_current_base`(증가율 분모에 당기 값), `growth_ratio`(증가율 대신 배율), `rounding`(거의 맞음, 오답 값을 미리 계산하지 않고 정답과의 차이로 판정).
 - `counts_as_correct`가 참인 유형(예: `controlling_basis`)은 정답으로 인정하고 기준 차이만 안내한다.
 - `fixed_hint`는 v2의 힌트 1단계이고, v3에서 AI 힌트가 실패했을 때의 대체 문구다.
 
@@ -251,6 +251,7 @@ GLOSSARY_TERM과 REQUEST_LOG는 다른 표와 선으로 이어지지 않는다. 
 - `kind`가 `reveal`이면 답을 내지 않고 "바로 보기"를 누른 것이다. 가설 H3(먼저 계산을 귀찮아하지 않는가)을 여기서 센다.
 - `diagnosis_key`는 오답이 어느 유형과도 맞지 않으면 비운다. 억지로 붙이지 않는다(원칙 4).
 - 정답 판정은 서버에서 한다. 학습자의 답을 받기 전에는 RATIO_RESULT.value를 화면에 보내지 않는다.
+- PRD의 상시 지표("진단받은 실수 유형을 다음 회사에서 반복하지 않은 비율")는 이 표로 센다. 같은 `user_id`와 같은 비율(RATIO_RESULT의 `ratio_key`)에서, 앞선 리포트의 풀이에 진단 X가 있었던 경우를 모은다. 그중 더 나중에 만든 다른 회사 리포트의 같은 비율 첫 시도(`try_no` 1)에서 진단 X가 다시 나오지 않은 비율을 낸다. 같은 회사를 다시 푼 기록은 넣지 않는다.
 
 **HINT_VIEW**: 학습자가 연 힌트 한 단계.
 - `source`로 고정 문구와 AI 힌트를 구분한다. PRD의 AI 품질 지표 "힌트 뒤 두 번째 시도 정답률"을 v2(fixed)와 v3(ai)로 나눠 비교할 때 쓴다.
