@@ -12,11 +12,13 @@
 
 | 문서 | 내용 |
 |---|---|
-| [PRD.md](PRD.md) | 제품 요구사항: 목적, 대상, 목표와 성공 기준, 원칙, 사용 흐름, API 초안, 구현 순서 |
+| [PRD.md](PRD.md) | 제품 요구사항: 문서 정보, 문제 정의, 대상과 페르소나, 유저 스토리, 목표와 성공 기준, 원칙, 기능 우선순위, 수용 조건, 비기능 요구사항, API 초안, 구현 순서, 일정 |
 | [docs/01-wizard-of-oz-test.md](docs/01-wizard-of-oz-test.md) | 수요 확인 인터뷰와 오즈의 마법사 테스트: 가설, 사전 실행 기록, 본 테스트 진행안 |
 | [docs/02-sequence-diagram.md](docs/02-sequence-diagram.md) | 시퀀스 다이어그램: 리포트 생성, 먼저 계산해 보기와 오답 진단, 실패 처리 |
 | [docs/03-architecture-diagram.md](docs/03-architecture-diagram.md) | 아키텍처 다이어그램 |
 | [docs/04-data-model.md](docs/04-data-model.md) | 데이터 모델 |
+| [docs/05-glossary-and-hints.md](docs/05-glossary-and-hints.md) | 용어집, 비율별 확인 질문, 오답 유형별 고정 힌트 (초안, 검토 전) |
+| [docs/06-screen-flow.md](docs/06-screen-flow.md) | 화면 흐름과 와이어프레임 (초안) |
 
 ## 데이터 출처
 

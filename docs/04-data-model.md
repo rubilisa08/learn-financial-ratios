@@ -239,11 +239,11 @@ GLOSSARY_TERM과 REQUEST_LOG는 다른 표와 선으로 이어지지 않는다. 
 
 **RATIO_DEFINITION**: 비율의 이름, 산식, 사실 문장 틀, 스스로 확인할 질문. 산식을 바꾸면 `formula_version`을 올려서, 예전 결과가 어떤 산식으로 계산됐는지 알 수 있게 한다.
 
-**DIAGNOSIS_RULE**: 오답 유형 목록. 예: `swapped`(분자와 분모를 뒤집음), `no_percent`(백분율로 바꾸지 않음), `end_balance`(평균 대신 기말 잔액), `begin_balance`(평균 대신 기초 잔액), `wrong_denominator_assets`(자본 대신 자산으로 나눔), `separate_fs`(별도재무제표 숫자), `controlling_basis`(지배기업 소유주지분 기준), `growth_current_base`(증가율 분모에 당기 값), `growth_ratio`(증가율 대신 배율).
+**DIAGNOSIS_RULE**: 오답 유형 목록. 전체 목록과 고정 문구는 [docs/05 3절](05-glossary-and-hints.md)에 있다. 예: `swapped`(분자와 분모를 뒤집음), `no_percent`(백분율로 바꾸지 않음), `prior_period`(전기 숫자를 씀), `end_balance`(평균 대신 기말 잔액), `begin_balance`(평균 대신 기초 잔액), `wrong_denominator_assets`(자본 대신 자산으로 나눔), `separate_fs`(별도재무제표 숫자), `controlling_basis`(지배기업 소유주지분 기준), `growth_current_base`(증가율 분모에 당기 값), `growth_ratio`(증가율 대신 배율).
 - `counts_as_correct`가 참인 유형(예: `controlling_basis`)은 정답으로 인정하고 기준 차이만 안내한다.
 - `fixed_hint`는 v2의 힌트 1단계이고, v3에서 AI 힌트가 실패했을 때의 대체 문구다.
 
-**GLOSSARY_TERM**: 용어 정의. 힌트 2단계와 설명 카드의 용어 정의는 여기서만 가져온다. AI가 개념을 틀리게 설명하는 오류를 막기 위해서다. `allowed_numbers`에는 "유동비율 200%" 같은 교과서 통념 기준값을 넣는다. 검사기는 이 값을 AI 문장에 나와도 되는 숫자로 인정한다.
+**GLOSSARY_TERM**: 용어 정의. 초안 내용은 [docs/05 1절](05-glossary-and-hints.md)에 있다. 힌트 2단계와 설명 카드의 용어 정의는 여기서만 가져온다. AI가 개념을 틀리게 설명하는 오류를 막기 위해서다. `allowed_numbers`에는 "유동비율 200%" 같은 교과서 통념 기준값을 넣는다. 검사기는 이 값을 AI 문장에 나와도 되는 숫자로 인정한다.
 
 ### 학습 기록 묶음
 
@@ -307,7 +307,7 @@ stateDiagram-v2
 | REPORT.status | preparing / ready / partial / failed | 가장 최근 RUN의 결과를 반영한다. |
 | REPORT.feature_stage | v1 / v2 / v3 / v4 | 켜진 기능 단계. 사용자 테스트 비교용 |
 | RATIO_RESULT.status | ok / unavailable | |
-| RATIO_RESULT.reason | account_missing / capital_impaired / prior_loss / not_applicable | 계정 없음 / 자본잠식 / 전기 적자 / 업종상 해당 없음 |
+| RATIO_RESULT.reason | account_missing / capital_impaired / prior_loss / not_applicable | 계정 없음 / 완전자본잠식(자본총계 0 이하) / 전기 적자 / 업종상 해당 없음 |
 | ATTEMPT.kind | answer / reveal | 답을 냄 / 바로 보기 |
 | HINT_VIEW.source | fixed / ai | 고정 문구 / AI 문장 |
 | HINT_VIEW.check_status | passed / failed / timeout | failed와 timeout이면 고정 문구가 나갔다 |
