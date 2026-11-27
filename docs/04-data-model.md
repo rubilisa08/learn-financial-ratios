@@ -308,7 +308,7 @@ stateDiagram-v2
 | REPORT.status | preparing / ready / partial / failed | 가장 최근 RUN의 결과를 반영한다. |
 | REPORT.feature_stage | v1 / v2 / v3 / v4 | 켜진 기능 단계. 사용자 테스트 비교용 |
 | RATIO_RESULT.status | ok / unavailable | |
-| RATIO_RESULT.reason | account_missing / capital_impaired / prior_loss / not_applicable | 계정 없음 / 완전자본잠식(자본총계 0 이하) / 전기 적자 / 업종상 해당 없음 |
+| RATIO_RESULT.reason | account_missing / capital_impaired / prior_loss / nonpositive_denominator / not_applicable | 계정 없음 / 완전자본잠식(자본총계 0 이하) / 전기 적자 / 분모가 0 이하 / 업종상 해당 없음 |
 | ATTEMPT.kind | answer / reveal | 답을 냄 / 바로 보기 |
 | HINT_VIEW.source | fixed / ai | 고정 문구 / AI 문장 |
 | HINT_VIEW.check_status | passed / failed / timeout | failed와 timeout이면 고정 문구가 나갔다 |
@@ -351,9 +351,9 @@ RATIO_RESULT (일부)
 | id | snapshot_id | ratio_key | status | value | prior_value |
 |---|---|---|---|---:|---:|
 | 1 | 1 | current_ratio | ok | 2.327615… | 2.432993… |
-| 6 | 1 | roe | ok | 0.107826… | (비움) |
+| 6 | 1 | roe | ok | 0.107826… | 0.089966… |
 
-`roe`의 `prior_value`가 비어 있는 것은 전기 ROE를 계산하려면 전전기 말 자본이 필요하기 때문이다. 수집본에 전전기 값(`bfefrmtrm_amount`)이 있으면 채울 수 있다.
+`roe`의 `prior_value`(2024년, 표시 9.00%)는 전기 말과 전전기 말 자본의 평균으로 계산했다. 사업보고서 응답에 전전기 값(`bfefrmtrm_amount`)이 있어서 가능하다(DECISIONS.md C-14). 전전기 값이 없는 응답이면 평균 잔액이 필요한 비율의 `prior_value`는 비운다.
 
 WRONG_ANSWER (ROE 일부)
 
