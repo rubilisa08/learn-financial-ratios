@@ -1,0 +1,162 @@
+"""OpenDART OpenAPI 호출.
+
+요청 인자와 응답 항목은 OpenDART 개발가이드 "단일회사 전체 재무제표"(apiId=2019020)를 따른다.
+인증키는 요청 인자로만 보내고, 결과·오류·로그에는 남기지 않는다.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import StrEnum
+
+import httpx
+
+BASE_URL = "https://opendart.fss.or.kr/api"
+FULL_STATEMENTS_PATH = "/fnlttSinglAcntAll.json"
+
+# httpx는 INFO 수준에서 요청 주소를 로그로 남긴다. 주소에 인증키가 들어 있으므로 낮춘다.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
+REPORT_CODES = {
+    "11011": "사업보고서",
+    "11012": "반기보고서",
+    "11013": "1분기보고서",
+    "11014": "3분기보고서",
+}
+FS_DIVS = {"CFS": "연결재무제표", "OFS": "재무제표(별도)"}
+
+
+class DartErrorKind(StrEnum):
+    AUTH_KEY = "auth_key"
+    RATE_LIMIT = "rate_limit"
+    FILING_NOT_FOUND = "filing_not_found"
+    BAD_REQUEST = "bad_request"
+    SERVICE_DOWN = "service_down"
+    NETWORK = "network"
+    UNKNOWN = "unknown"
+
+
+# OpenDART 개발가이드의 메시지 설명을 오류 종류로 묶는다.
+STATUS_TO_KIND = {
+    "010": DartErrorKind.AUTH_KEY,  # 등록되지 않은 키
+    "011": DartErrorKind.AUTH_KEY,  # 사용할 수 없는 키
+    "012": DartErrorKind.AUTH_KEY,  # 접근할 수 없는 IP
+    "901": DartErrorKind.AUTH_KEY,  # 개인정보 보유기간 만료
+    "013": DartErrorKind.FILING_NOT_FOUND,  # 조회된 데이터 없음
+    "014": DartErrorKind.FILING_NOT_FOUND,  # 파일 없음
+    "020": DartErrorKind.RATE_LIMIT,  # 요청 제한 초과
+    "021": DartErrorKind.RATE_LIMIT,  # 조회 가능한 회사 수 초과
+    "100": DartErrorKind.BAD_REQUEST,  # 부적절한 필드 값
+    "101": DartErrorKind.BAD_REQUEST,  # 부적절한 접근
+    "800": DartErrorKind.SERVICE_DOWN,  # 시스템 점검
+    "900": DartErrorKind.UNKNOWN,  # 정의되지 않은 오류
+}
+
+NEXT_ACTION = {
+    DartErrorKind.AUTH_KEY: ".env의 DART_API_KEY가 맞는지, OpenDART에서 키가 사용 중인지 확인해 주세요.",
+    DartErrorKind.RATE_LIMIT: "오늘의 요청 한도를 넘었습니다. 내일 다시 시도해 주세요.",
+    DartErrorKind.FILING_NOT_FOUND: "해당 연도·보고서가 없습니다. 다른 연도나 보고서를 골라 주세요.",
+    DartErrorKind.BAD_REQUEST: "요청 값이 잘못되었습니다. 회사, 연도, 보고서 종류를 확인해 주세요.",
+    DartErrorKind.SERVICE_DOWN: "DART 시스템 점검 중입니다. 잠시 뒤 다시 시도해 주세요.",
+    DartErrorKind.NETWORK: "DART에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+    DartErrorKind.UNKNOWN: "알 수 없는 오류입니다. 잠시 뒤 다시 시도해 주세요.",
+}
+
+
+class DartError(Exception):
+    """DART 호출 실패. 메시지에는 인증키나 요청 주소를 넣지 않는다."""
+
+    def __init__(self, kind: DartErrorKind, message: str, status: str | None = None):
+        self.kind = kind
+        self.status = status
+        self.message = message
+        super().__init__(str(self))
+
+    @property
+    def next_action(self) -> str:
+        return NEXT_ACTION[self.kind]
+
+    def __str__(self) -> str:
+        code = f", DART 코드 {self.status}" if self.status else ""
+        return f"{self.message} ({self.kind}{code})"
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    raw: bytes  # 응답 본문 그대로. 가공하지 않는다(PRD: 원본 보관).
+    data: dict
+    request: dict  # 인증키를 뺀 요청 인자
+    fetched_at: str  # UTC ISO 8601
+    items: list = field(default_factory=list)
+
+
+def _validate(corp_code: str, bsns_year: str, reprt_code: str, fs_div: str) -> None:
+    if not re.fullmatch(r"\d{8}", corp_code):
+        raise ValueError("corp_code는 숫자 8자리여야 합니다.")
+    if not re.fullmatch(r"\d{4}", bsns_year) or int(bsns_year) < 2015:
+        raise ValueError("bsns_year는 2015 이후의 네 자리 연도여야 합니다.")
+    if reprt_code not in REPORT_CODES:
+        raise ValueError(f"reprt_code는 {', '.join(REPORT_CODES)} 중 하나여야 합니다.")
+    if fs_div not in FS_DIVS:
+        raise ValueError(f"fs_div는 {', '.join(FS_DIVS)} 중 하나여야 합니다.")
+
+
+class DartClient:
+    def __init__(self, api_key: str, *, transport: httpx.BaseTransport | None = None, timeout: float = 20.0):
+        self._api_key = api_key
+        self._client = httpx.Client(base_url=BASE_URL, timeout=timeout, transport=transport)
+
+    def __repr__(self) -> str:  # 디버깅 출력에 키가 섞이지 않게 한다.
+        return "DartClient(api_key=***)"
+
+    def close(self) -> None:
+        self._client.close()
+
+    def __enter__(self) -> "DartClient":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def fetch_full_statements(
+        self, corp_code: str, bsns_year: str, reprt_code: str = "11011", fs_div: str = "CFS"
+    ) -> FetchResult:
+        """단일회사 전체 재무제표를 받는다."""
+        _validate(corp_code, bsns_year, reprt_code, fs_div)
+        public_params = {
+            "corp_code": corp_code,
+            "bsns_year": bsns_year,
+            "reprt_code": reprt_code,
+            "fs_div": fs_div,
+        }
+        try:
+            response = self._client.get(
+                FULL_STATEMENTS_PATH, params={"crtfc_key": self._api_key, **public_params}
+            )
+        except httpx.HTTPError as exc:
+            # 원래 예외에는 인증키가 든 주소가 들어 있으므로 이어 붙이지 않는다(from None).
+            raise DartError(DartErrorKind.NETWORK, f"DART에 연결하지 못했습니다: {type(exc).__name__}") from None
+
+        if response.status_code != 200:
+            raise DartError(DartErrorKind.NETWORK, f"DART가 HTTP {response.status_code}로 응답했습니다")
+        try:
+            data = response.json()
+        except ValueError:
+            raise DartError(DartErrorKind.UNKNOWN, "DART 응답이 JSON 형식이 아닙니다") from None
+
+        status = str(data.get("status", ""))
+        if status != "000":
+            kind = STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN)
+            raise DartError(kind, str(data.get("message", "")).strip() or "DART 오류", status=status)
+
+        return FetchResult(
+            raw=response.content,
+            data=data,
+            request={"api": "fnlttSinglAcntAll", **public_params},
+            fetched_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            items=list(data.get("list") or []),
+        )

@@ -1,0 +1,13 @@
+{
+  "request": {
+    "api": "fnlttSinglAcntAll",
+    "corp_code": "00126380",
+    "bsns_year": "2025",
+    "reprt_code": "11011",
+    "fs_div": "OFS"
+  },
+  "fetched_at": "2026-11-27T05:46:03+00:00",
+  "status": "000",
+  "item_count": 141,
+  "note": "응답 본문은 같은 이름의 .json 파일에 가공 없이 저장했다. 인증키는 기록하지 않는다."
+}

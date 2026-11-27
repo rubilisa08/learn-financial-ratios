@@ -304,7 +304,7 @@ stateDiagram-v2
 | 열 | 값 | 뜻 |
 |---|---|---|
 | RUN.step | collecting / calculating / explaining | 화면의 진행 표시에 쓴다. calculating이 끝나면 카드의 문제와 답 입력이 열린다. |
-| RUN.error_kind | auth_key / rate_limit / filing_not_found / network / balance_check / llm_failed | 화면이 종류별로 다른 안내를 보여 준다. |
+| RUN.error_kind | auth_key / rate_limit / filing_not_found / bad_request / service_down / network / unknown / balance_check / llm_failed | 화면이 종류별로 다른 안내를 보여 준다. DART 오류 코드와의 대응은 DECISIONS.md C-08·C-09 |
 | REPORT.status | preparing / ready / partial / failed | 가장 최근 RUN의 결과를 반영한다. |
 | REPORT.feature_stage | v1 / v2 / v3 / v4 | 켜진 기능 단계. 사용자 테스트 비교용 |
 | RATIO_RESULT.status | ok / unavailable | |
@@ -329,13 +329,13 @@ stateDiagram-v2
 
 ## 6. 예시: 삼성전자 2025 사업보고서
 
-[사전 실행](01-wizard-of-oz-test.md)에서 DART 원문으로 확인한 숫자를 이 모델에 넣으면 다음과 같다. 금액은 원문 표의 단위인 백만원이다. OpenAPI 응답의 단위와 코드 값은 확인하지 않았으므로 `reprt_code`, `fs_div`, `sj_div`, `account_id`는 예상 값이다.
+[사전 실행](01-wizard-of-oz-test.md)에서 DART 원문으로 확인한 숫자를 이 모델에 넣으면 다음과 같다. `reprt_code`, `fs_div`, `sj_div`, `account_id`는 2026-11-27 실제 OpenAPI 응답으로 확인했다(DECISIONS.md C-01~C-06). 아래 표의 금액은 읽기 쉽게 백만원으로 적었다. 실제 응답과 저장 값은 원 단위다(예: 247,684,612백만원 = `247684612000000`).
 
 FILING_SNAPSHOT
 
 | id | corp_code | bsns_year | reprt_code | fs_div | rcept_no | currency |
 |---|---|---|---|---|---|---|
-| 1 | 00126380 | 2025 | 11011 (사업보고서, 예상) | CFS (연결, 예상) | 20260310002820 | KRW, 백만원 |
+| 1 | 00126380 | 2025 | 11011 (사업보고서) | CFS (연결) | 20260310002820 | KRW, 원 |
 
 ACCOUNT_VALUE (일부)
 
