@@ -1,0 +1,19 @@
+# 인증키와 환경 설정 (DART OpenAPI 키, 언어 모델 키)
+.env
+.env.*
+!.env.example
+
+# 로컬 데이터: 수집한 원본 응답, 데이터베이스
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# 도구와 편집기
+.claude/settings.local.json
+.vscode/
+.idea/
+__pycache__/
+node_modules/
+.DS_Store
+Thumbs.db
