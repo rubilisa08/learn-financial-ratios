@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>공시로 배우는 재무제표</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <a href="#" class="brand" data-go="list">공시로 배우는 재무제표</a>
+  <span class="notice">학습용이며 투자 판단 자료가 아님</span>
+</header>
+
+<main id="app">
+  <!-- S1 리포트 목록 -->
+  <section id="view-list" class="view">
+    <div class="row-between">
+      <h1>내 리포트</h1>
+      <button type="button" class="primary" data-go="search">새로 시작</button>
+    </div>
+    <p class="muted" id="list-empty" hidden>아직 만든 리포트가 없습니다. "새로 시작"을 눌러 회사를 골라 보세요.</p>
+    <ul id="report-list" class="report-list"></ul>
+  </section>
+
+  <!-- S2 회사 고르기 -->
+  <section id="view-search" class="view" hidden>
+    <h1>어떤 회사를 분석할까요?</h1>
+    <form id="search-form" class="search">
+      <label for="search-input" class="sr-only">회사 이름</label>
+      <input id="search-input" type="search" placeholder="예: 삼성전" autocomplete="off">
+      <button type="submit" id="search-button" disabled>검색</button>
+    </form>
+    <p class="muted" id="list-updated"></p>
+    <div id="search-error" class="error" hidden></div>
+    <fieldset id="candidates" class="candidates" hidden>
+      <legend class="sr-only">후보 회사</legend>
+    </fieldset>
+    <div class="actions">
+      <button type="button" data-go="list">목록으로</button>
+      <button type="button" class="primary" id="to-options" disabled>다음</button>
+    </div>
+  </section>
+
+  <!-- S3 조건 고르기 -->
+  <section id="view-options" class="view" hidden>
+    <h1 id="options-title">조건 고르기</h1>
+    <form id="options-form" class="options">
+      <label for="year">사업연도</label>
+      <select id="year"></select>
+      <span class="label">보고서</span>
+      <span>사업보고서 <small class="muted">(첫 버전은 사업보고서만 다룹니다)</small></span>
+      <span class="label">재무제표</span>
+      <span class="choices">
+        <label><input type="radio" name="fs_div" value="CFS" checked> 연결</label>
+        <label><input type="radio" name="fs_div" value="OFS"> 별도</label>
+      </span>
+      <span class="label">난이도</span>
+      <span class="choices">
+        <label><input type="radio" name="level" value="basic" checked> 입문</label>
+        <label><input type="radio" name="level" value="intermediate"> 중급</label>
+      </span>
+    </form>
+    <div id="options-error" class="error" hidden></div>
+    <div class="actions">
+      <button type="button" data-go="search">이전</button>
+      <button type="button" class="primary" id="start">시작하기</button>
+    </div>
+  </section>
+
+  <!-- S4 준비 중 / S5 리포트 -->
+  <section id="view-report" class="view" hidden>
+    <div id="report-progress" class="progress" hidden>
+      <p id="progress-text">준비 중…</p>
+      <button type="button" id="cancel-run">취소</button>
+    </div>
+    <div id="report-error" class="error" hidden></div>
+    <div id="report-body" hidden>
+      <div class="report-head">
+        <h1 id="report-title"></h1>
+        <p id="report-meta" class="muted"></p>
+        <p id="report-unit" class="muted"></p>
+        <p class="notice-inline">학습용이며 투자 판단 자료가 아님</p>
+      </div>
+      <h2>계정 표</h2>
+      <div class="table-wrap"><table id="accounts-table"></table></div>
+      <h2>재무비율</h2>
+      <div id="cards"></div>
+    </div>
+    <div class="actions">
+      <button type="button" data-go="list">목록으로</button>
+      <button type="button" id="refresh" hidden>다시 가져오기</button>
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

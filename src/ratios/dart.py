@@ -16,6 +16,7 @@ import httpx
 
 BASE_URL = "https://opendart.fss.or.kr/api"
 FULL_STATEMENTS_PATH = "/fnlttSinglAcntAll.json"
+CORP_CODE_PATH = "/corpCode.xml"
 
 # httpx는 INFO 수준에서 요청 주소를 로그로 남긴다. 주소에 인증키가 들어 있으므로 낮춘다.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -121,6 +122,28 @@ class DartClient:
 
     def __exit__(self, *exc) -> None:
         self.close()
+
+    def leaks_key(self, data: bytes) -> bool:
+        """응답에 인증키가 되돌아왔는지 확인한다. 그런 응답은 저장하지 않는다(C-10)."""
+        return self._api_key.encode() in data
+
+    def fetch_corp_codes(self) -> bytes:
+        """고유번호 목록(ZIP 안의 XML)을 받는다. 개발가이드 apiId=2019018, DECISIONS.md C-22."""
+        try:
+            response = self._client.get(CORP_CODE_PATH, params={"crtfc_key": self._api_key}, timeout=120.0)
+        except httpx.HTTPError as exc:
+            raise DartError(DartErrorKind.NETWORK, f"DART에 연결하지 못했습니다: {type(exc).__name__}") from None
+        if response.status_code != 200:
+            raise DartError(DartErrorKind.NETWORK, f"DART가 HTTP {response.status_code}로 응답했습니다")
+        content = response.content
+        if content[:2] == b"PK":  # ZIP 파일
+            return content
+        # 오류일 때는 ZIP 대신 status와 message가 든 XML이나 JSON이 온다.
+        status = re.search(rb"<status>(\d+)</status>|\"status\"\s*:\s*\"(\d+)\"", content)
+        message = re.search(rb"<message>(.*?)</message>|\"message\"\s*:\s*\"(.*?)\"", content)
+        code = (status.group(1) or status.group(2)).decode() if status else ""
+        text = (message.group(1) or message.group(2)).decode("utf-8", "replace") if message else "DART 오류"
+        raise DartError(STATUS_TO_KIND.get(code, DartErrorKind.UNKNOWN), text, status=code or None)
 
     def fetch_full_statements(
         self, corp_code: str, bsns_year: str, reprt_code: str = "11011", fs_div: str = "CFS"

@@ -5,8 +5,10 @@ description = "DART 공시 숫자로 재무비율을 먼저 계산해 보고 오
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "fastapi>=0.165.0",
     "httpx>=0.29.0",
     "python-dotenv>=1.2.4",
+    "uvicorn>=0.54.0",
 ]
 
 [dependency-groups]

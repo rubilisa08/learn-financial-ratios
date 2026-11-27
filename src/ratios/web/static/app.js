@@ -1,0 +1,270 @@
+// 화면 로직. 숫자는 계산하지 않고 서버가 준 표시용 문자열을 그대로 보여 준다(API_SPEC 1절).
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const VIEWS = ["list", "search", "options", "report"];
+const state = { company: null, reportId: null, runId: null, pollTimer: null };
+
+function show(view) {
+  for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
+  if (view === "list") loadReports();
+  if (view === "search") $("search-input").focus();
+  if (view !== "report") stopPolling();
+}
+
+function requestId() {
+  return (crypto.randomUUID && crypto.randomUUID()) || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw data.error || { message: "알 수 없는 오류입니다.", next_action: "다시 시도해 주세요." };
+  return data;
+}
+
+function showError(el, error) {
+  el.replaceChildren();
+  const title = document.createElement("b");
+  title.textContent = error.message || "오류가 났습니다.";
+  el.append(title);
+  if (error.next_action) el.append(document.createTextNode(error.next_action));
+  el.hidden = false;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k === "text") node.textContent = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.filter((c) => c !== null && c !== undefined));
+  return node;
+}
+
+const RUN_TEXT = { queued: "대기 중", running: "진행 중", done: "완료", failed: "실패", canceled: "취소됨", interrupted: "중단됨", partial: "부분 완료" };
+const STEP_TEXT = { collecting: "DART에서 수집 중…", calculating: "계산 중…", explaining: "설명 작성 중…" };
+
+// --- S1 리포트 목록 ---------------------------------------------------------------
+async function loadReports() {
+  const list = $("report-list");
+  list.replaceChildren();
+  try {
+    const { reports } = await api("/api/reports");
+    $("list-empty").hidden = reports.length > 0;
+    for (const r of reports) {
+      const status = r.run_status ? RUN_TEXT[r.run_status] || r.run_status : "";
+      const button = el("button", { type: "button" },
+        el("span", { text: `${r.corp_name} · ${r.bsns_year} 사업보고서 · ${r.fs_div_name}` }),
+        el("span", { class: "badge", text: status }));
+      button.addEventListener("click", () => openReport(r.report_id));
+      list.append(el("li", {}, button));
+    }
+  } catch (error) {
+    $("list-empty").hidden = false;
+    $("list-empty").textContent = error.message;
+  }
+}
+
+// --- S2 회사 고르기 ---------------------------------------------------------------
+$("search-input").addEventListener("input", (e) => {
+  $("search-button").disabled = e.target.value.trim() === "";
+});
+
+$("search-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("search-input").value.trim();
+  if (!q) return;
+  $("search-error").hidden = true;
+  $("to-options").disabled = true;
+  state.company = null;
+  const box = $("candidates");
+  box.replaceChildren(el("legend", { class: "sr-only", text: "후보 회사" }));
+  try {
+    const data = await api(`/api/companies?q=${encodeURIComponent(q)}`);
+    $("list-updated").textContent = data.list_updated_at
+      ? `회사 목록 기준일 ${data.list_updated_at} · 후보 ${data.candidates.length}곳`
+      : "회사 목록을 아직 받지 못했습니다. 잠시 뒤 다시 검색해 주세요.";
+    if (data.candidates.length === 0) {
+      showError($("search-error"), { message: "DART 고유번호 목록에 없는 이름입니다.", next_action: "다른 이름으로 검색해 주세요." });
+      box.hidden = true;
+      return;
+    }
+    for (const c of data.candidates) {
+      const radio = el("input", { type: "radio", name: "company", value: c.corp_code });
+      radio.addEventListener("change", () => { state.company = c; $("to-options").disabled = false; });
+      box.append(el("label", {}, radio, el("span", { text: `${c.corp_name}  ·  종목코드 ${c.stock_code}` })));
+    }
+    box.hidden = false;
+  } catch (error) {
+    showError($("search-error"), error);
+  }
+});
+
+$("to-options").addEventListener("click", () => {
+  if (!state.company) return;
+  $("options-title").textContent = `${state.company.corp_name} · 조건 고르기`;
+  $("options-error").hidden = true;
+  show("options");
+});
+
+// --- S3 조건 고르기 ---------------------------------------------------------------
+(function fillYears() {
+  const select = $("year");
+  const latest = new Date().getFullYear() - 1; // 가장 최근 사업보고서
+  for (let y = latest; y >= Math.max(2015, latest - 9); y--) select.append(el("option", { value: String(y), text: `${y}년` }));
+})();
+
+$("start").addEventListener("click", async () => {
+  const button = $("start");
+  button.disabled = true;
+  $("options-error").hidden = true;
+  try {
+    const form = $("options-form");
+    const data = await api("/api/reports", {
+      method: "POST",
+      body: {
+        corp_code: state.company.corp_code,
+        bsns_year: $("year").value,
+        reprt_code: "11011",
+        fs_div: form.querySelector("input[name=fs_div]:checked").value,
+        level: form.querySelector("input[name=level]:checked").value,
+        request_id: requestId(),
+      },
+    });
+    openReport(data.report_id);
+  } catch (error) {
+    showError($("options-error"), error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+// --- S4 준비 중 / S5 리포트 ---------------------------------------------------------
+function stopPolling() {
+  if (state.pollTimer) clearTimeout(state.pollTimer);
+  state.pollTimer = null;
+}
+
+async function openReport(reportId) {
+  state.reportId = reportId;
+  show("report");
+  $("report-body").hidden = true;
+  $("report-error").hidden = true;
+  await poll();
+}
+
+async function poll() {
+  stopPolling();
+  let data;
+  try {
+    data = await api(`/api/reports/${state.reportId}`);
+  } catch (error) {
+    showError($("report-error"), error);
+    return;
+  }
+  const run = data.run;
+  state.runId = run && run.run_id;
+  const working = run && (run.status === "queued" || run.status === "running");
+  $("report-progress").hidden = !working;
+  $("progress-text").textContent = working ? (STEP_TEXT[run.step] || "준비 중…") : "";
+  if (run && run.error) showError($("report-error"), run.error);
+  else $("report-error").hidden = true;
+  if (run && run.status === "interrupted") {
+    showError($("report-error"), { message: "서버가 꺼져 작업이 중단되었습니다.", next_action: "다시 가져오기를 눌러 주세요." });
+  }
+  $("refresh").hidden = working;
+  if (data.header.display_unit) renderReport(data);
+  if (working) state.pollTimer = setTimeout(poll, 1000);
+}
+
+function renderReport(data) {
+  const h = data.header;
+  $("report-title").textContent = `${h.corp_name} · ${h.bsns_year} ${h.report_name} · ${h.fs_div_name}`;
+  const meta = $("report-meta");
+  meta.replaceChildren(
+    document.createTextNode(`수집 ${new Date(h.fetched_at).toLocaleString("ko-KR")} · 접수번호 ${h.rcept_no} `),
+    el("a", { href: h.source_url, target: "_blank", rel: "noopener", text: "원문 보기" }),
+  );
+  $("report-unit").textContent = `단위: ${h.display_unit.name} (${h.display_unit.note})`;
+
+  const p = h.periods || {};
+  const table = $("accounts-table");
+  table.replaceChildren(el("thead", {}, el("tr", {},
+    el("th", { text: "계정" }),
+    el("th", { text: `당기 ${p.current || ""}` }),
+    el("th", { text: `전기 ${p.prior || ""}` }),
+    el("th", { text: `전전기 ${p.prior2 || ""}` }))));
+  const tbody = el("tbody");
+  for (const a of data.accounts) {
+    const name = el("td", {}, document.createTextNode(a.label));
+    if (a.matched_by === "name") name.append(el("small", { text: " (이름으로 찾음)" }));
+    tbody.append(el("tr", {}, name, ...["current", "prior", "prior2"].map((k) => el("td", { text: a.amounts[k] ? a.amounts[k].display : "-" }))));
+  }
+  table.append(tbody);
+
+  const cards = $("cards");
+  cards.replaceChildren();
+  let group = null;
+  for (const c of data.cards) {
+    if (c.group !== group) { group = c.group; cards.append(el("p", { class: "group-title", text: group })); }
+    cards.append(renderCard(c));
+  }
+  if (data.cards.length === 0 && data.status === "failed") {
+    cards.append(el("p", { class: "muted", text: "비율을 계산하지 못했습니다. 위의 안내를 확인해 주세요." }));
+  }
+  $("report-body").hidden = false;
+}
+
+function renderCard(c) {
+  const title = el("h3", {}, el("span", { text: c.name }));
+  const card = el("article", { class: "card" }, title, el("div", { class: "formula muted", text: `산식  ${c.formula_text}` }));
+  if (c.unavailable) {
+    card.append(el("div", { class: "unavailable", text: c.unavailable.message }));
+    return card;
+  }
+  if (!c.value) {
+    card.append(el("div", { class: "muted", text: "값은 직접 계산해 본 뒤에 열립니다." }));
+    return card;
+  }
+  title.append(el("span", { class: "value" }, document.createTextNode(c.value.display),
+    c.prior_value ? el("span", { class: "prior", text: `전기 ${c.prior_value.display}` }) : null));
+  card.append(el("div", { class: "subst", text: c.substitution }));
+  const copy = el("button", { type: "button", text: "복사" });
+  copy.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(c.fact_sentence); copy.textContent = "복사됨"; }
+    catch { copy.textContent = "직접 선택해 복사해 주세요"; }
+  });
+  card.append(el("div", { class: "fact" }, el("p", { text: c.fact_sentence }), copy));
+  return card;
+}
+
+$("cancel-run").addEventListener("click", async () => {
+  if (!state.runId) return;
+  try { await api(`/api/runs/${state.runId}/cancel`, { method: "POST" }); } catch (error) { showError($("report-error"), error); }
+  poll();
+});
+
+$("refresh").addEventListener("click", async () => {
+  try {
+    await api(`/api/reports/${state.reportId}/refresh`, { method: "POST", body: { request_id: requestId() } });
+    poll();
+  } catch (error) {
+    showError($("report-error"), error);
+  }
+});
+
+// --- 공통 이동 --------------------------------------------------------------------
+document.addEventListener("click", (e) => {
+  const target = e.target.closest("[data-go]");
+  if (!target) return;
+  e.preventDefault();
+  show(target.dataset.go);
+});
+
+show("list");
