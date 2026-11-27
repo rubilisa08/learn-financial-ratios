@@ -11,6 +11,7 @@ data/
 
 # 도구와 편집기
 .claude/settings.local.json
+.omc/
 .vscode/
 .idea/
 __pycache__/
