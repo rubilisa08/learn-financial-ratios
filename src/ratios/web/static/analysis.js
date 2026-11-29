@@ -174,7 +174,7 @@ function metricCard(card, unitName) {
   if (card.value && isWon && view.unitMode === "readable") {
     article.append(el("p", { class: "exact muted", text: `= ${card.value.display}${unitName} (원문 단위)` }));
   }
-  if (card.value) article.append(el("p", { class: "change", text: changeText(card.change, unitName, isWon) }));
+  if (card.value) article.append(el("p", { class: `change ${card.change.direction || ""}`, text: changeText(card.change, unitName, isWon) }));
   if (card.plain) article.append(el("p", { class: "plain", text: card.plain }));
   if (card.rank) article.append(el("p", { class: "rank muted", text: card.rank }));
 
@@ -205,6 +205,138 @@ function metricCard(card, unitName) {
   details.append(el("div", { class: "table-wrap" }, table));
   article.append(details);
   return article;
+}
+
+// --- 대시보드와 재무 요약표 (C-47) ---------------------------------------------------
+
+function findCard(data, key) {
+  for (const s of data.sections) for (const c of s.cards) if (c.metric_key === key) return c;
+  return null;
+}
+
+function scaleFor(values, height, pad) {
+  const lo = Math.min(0, ...values), hi = Math.max(0, ...values);
+  const span = hi - lo || 1;
+  return (v) => pad + (height - 2 * pad) * (1 - (v - lo) / span);
+}
+
+/** 막대만 있는 작은 차트(연도 아래 표시). points: [{year, plot, readable, label}] */
+function miniBars(points) {
+  const W = 320, H = 150, bottom = 22;
+  const values = points.filter((p) => p.plot !== null).map((p) => Number(p.plot));
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "mini-chart", role: "img", "aria-label": "연도별 막대 차트" });
+  if (!values.length) return root;
+  const y = scaleFor(values, H - bottom, 8);
+  const slot = W / points.length;
+  points.forEach((p, i) => {
+    const cx = slot * i + slot / 2;
+    const label = svg("text", { x: cx, y: H - 6, class: "tick", "text-anchor": "middle" });
+    label.textContent = `${p.year}`;
+    root.append(label);
+    if (p.plot === null) return;
+    const v = Number(p.plot);
+    const latest = i === points.length - 1;
+    root.append(svg("rect", { x: cx - 9, width: 18, rx: 9, y: Math.min(y(v), y(0)), height: Math.max(2, Math.abs(y(v) - y(0))),
+      fill: latest ? "var(--c1)" : "var(--c1-soft)" }, svgTitle(`${p.year}년: ${p.readable}`)));
+  });
+  return root;
+}
+
+/** 선 여러 개의 작은 차트. 첫 선 아래를 옅게 칠한다. */
+function miniLines(seriesList) {
+  const W = 320, H = 150, bottom = 22;
+  const values = seriesList.flatMap((s) => s.points.filter((p) => p.plot !== null).map((p) => Number(p.plot)));
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "mini-chart", role: "img", "aria-label": "연도별 선 차트" });
+  if (!values.length) return root;
+  const y = scaleFor(values, H - bottom, 10);
+  const n = seriesList[0].points.length;
+  const x = (i) => 16 + ((W - 32) * i) / Math.max(1, n - 1);
+  seriesList[0].points.forEach((p, i) => {
+    const label = svg("text", { x: x(i), y: H - 6, class: "tick", "text-anchor": "middle" });
+    label.textContent = `${p.year}`;
+    root.append(label);
+  });
+  seriesList.forEach((s, si) => {
+    const color = `var(${PALETTE[si % PALETTE.length]})`;
+    const pts = s.points.map((p, i) => (p.plot === null ? null : [x(i), y(Number(p.plot))])).filter(Boolean);
+    if (!pts.length) return;
+    if (si === 0) root.append(svg("path", { d: `M${pts[0][0]},${y(0)} ` + pts.map(([a, b]) => `L${a},${b}`).join(" ") + ` L${pts[pts.length - 1][0]},${y(0)} Z`, fill: "var(--c1-soft)", opacity: "0.6" }));
+    root.append(svg("polyline", { points: pts.map(([a, b]) => `${a},${b}`).join(" "), fill: "none", stroke: color, "stroke-width": 2.5 }));
+    s.points.forEach((p, i) => {
+      if (p.plot === null) return;
+      root.append(svg("circle", { cx: x(i), cy: y(Number(p.plot)), r: 3.5, fill: "var(--card)", stroke: color, "stroke-width": 2 }, svgTitle(`${s.name} ${p.year}년: ${p.readable}`)));
+    });
+  });
+  return root;
+}
+
+function sparkline(points, color) {
+  const W = 130, H = 44;
+  const vals = points.map((p) => (p.plot === null ? null : Number(p.plot)));
+  const ok = vals.filter((v) => v !== null);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "spark", "aria-hidden": "true" });
+  if (ok.length < 2) return root;
+  const lo = Math.min(...ok), hi = Math.max(...ok), span = hi - lo || 1;
+  const pts = vals.map((v, i) => (v === null ? null : `${4 + ((W - 8) * i) / (vals.length - 1)},${4 + (H - 8) * (1 - (v - lo) / span)}`)).filter(Boolean);
+  root.append(svg("polyline", { points: pts.join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linecap": "round" }));
+  return root;
+}
+
+function renderDashboard(data) {
+  const d = data.dashboard;
+  const ni = d.net_income, rev = d.revenue;
+  const niCard = findCard(data, "net_income");
+  const panel1 = el("div", { class: "dash-panel tint-blue" },
+    el("div", { class: "dash-head" },
+      el("div", {}, el("span", { class: "dash-label", text: `${ni.name} · ${data.header.latest_year}년` }), el("strong", { class: "dash-big", text: ni.readable ?? ni.label })),
+      el("dl", { class: "dash-minmax" },
+        el("dt", { text: "최대" }), el("dd", { text: ni.max ? `${ni.max.readable} (${ni.max.year})` : "-" }),
+        el("dt", { text: "최소" }), el("dd", { text: ni.min ? `${ni.min.readable} (${ni.min.year})` : "-" }))),
+    miniBars(niCard.series));
+
+  const lines = ["revenue", "operating_income", "net_income"].map((k) => { const c = findCard(data, k); return { name: c.name, points: c.series }; });
+  const legend = el("ul", { class: "legend" }, ...lines.map((s, i) => {
+    const li = el("li", {}, el("span", { class: "swatch line" }), document.createTextNode(s.name));
+    li.firstChild.style.background = `var(${PALETTE[i]})`;
+    return li;
+  }));
+  const panel2 = el("div", { class: "dash-panel tint-red" },
+    el("div", { class: "dash-head" },
+      el("div", {}, el("span", { class: "dash-label", text: `${rev.name} · ${data.header.latest_year}년` }), el("strong", { class: "dash-big", text: rev.readable ?? rev.label })),
+      el("dl", { class: "dash-others" }, ...rev.others.flatMap((o) => [el("dt", { text: o.name }), el("dd", { text: o.readable ?? o.label })]))),
+    legend, miniLines(lines));
+
+  const panel3 = el("div", { class: "dash-panel ratios" }, ...d.ratios.map((r, i) => {
+    const card = findCard(data, r.metric_key);
+    return el("div", { class: "ratio-tile" },
+      el("span", { class: "dash-label", text: r.name }),
+      el("strong", { text: r.readable ?? r.label }),
+      sparkline(card.series, `var(${PALETTE[i % PALETTE.length]})`));
+  }));
+  return el("div", { class: "dashboard" }, panel1, panel2, panel3);
+}
+
+function renderTable(data) {
+  const t = data.table;
+  const latestIdx = t.years.indexOf(t.latest_year);
+  const head = el("tr", {}, el("th", { class: "corner", text: `단위: ${t.unit}` }),
+    ...t.years.map((y, i) => el("th", { class: i === latestIdx ? "latest" : "", text: `${y}` })));
+  const body = el("tbody");
+  for (const row of t.rows) {
+    body.append(el("tr", { class: `row-${row.kind}` }, el("th", { scope: "row", text: row.label }),
+      ...row.cells.map((c, i) => el("td", { class: i === latestIdx ? "latest" : "", text: c.display ?? c.label ?? "" }))));
+    if (row.yoy) {
+      body.append(el("tr", { class: "row-yoy" }, el("th", { scope: "row", class: "sr-only", text: `${row.label} 전년 대비` }),
+        ...row.yoy.map((y, i) => el("td", { class: `${i === latestIdx ? "latest " : ""}${y.direction || ""}`,
+          text: y.display ? `${y.direction === "up" ? "▲ " : y.direction === "down" ? "▼ " : ""}${y.display}` : "" }))));
+    }
+  }
+  const box = el("section", { class: "fin-box", id: "financial-table" });
+  box.append(el("div", { class: "row-between" },
+    el("h2", { text: "재무 요약표" }),
+    el("span", { class: "muted", text: "금액 아래 줄은 전년 대비 증감률 (▲ 증가 · ▼ 감소)" })));
+  box.append(el("div", { class: "table-wrap" }, el("table", { class: "fin" }, el("thead", {}, head), body)));
+  return box;
 }
 
 // --- 화면 ---------------------------------------------------------------------------
@@ -311,15 +443,8 @@ function renderAnalysis(data) {
   meta.append(el("p", { class: "notice-inline", text: h.notice }));
   root.append(meta);
 
-  // 요약 카드
-  const summary = el("div", { class: "summary" });
-  for (const s of data.summary) {
-    summary.append(el("div", { class: "summary-card" },
-      el("span", { class: "muted", text: `${s.name} · ${s.year}년` }),
-      el("strong", { text: s.display ? amountText(s.readable, s.display, unitName, true) : s.label }),
-      el("span", { class: "change", text: s.display ? changeText(s.change, unitName, true) : "" })));
-  }
-  root.append(summary);
+  // 대시보드(맨 위 세 칸)
+  root.append(renderDashboard(data));
 
   // 처음이라면 이 세 가지부터
   const core = el("div", { class: "core" });
@@ -328,8 +453,10 @@ function renderAnalysis(data) {
     el("a", { href: `#metric-${c.metric_key}`, text: `${c.name} ${c.readable ?? c.label}` }),
     document.createTextNode(c.plain ? ` · ${c.plain}` : "")))));
   root.append(core);
+  root.append(renderTable(data));
 
   const nav = el("nav", { class: "section-nav", "aria-label": "분석 구역" });
+  nav.append(el("a", { href: "#financial-table", text: "재무 요약표" }));
   data.sections.forEach((s) => nav.append(el("a", { href: `#section-${s.key}`, text: `${s.key} ${s.title}` })));
   root.append(nav);
 

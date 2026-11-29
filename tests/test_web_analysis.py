@@ -382,3 +382,46 @@ def test_core_cards_and_primary_flags(analysis):
     primary = {c["metric_key"] for s in body["sections"] for c in s["cards"] if c["primary"]}
     assert primary == {"revenue", "revenue_growth", "operating_margin", "roe", "debt_ratio", "current_ratio",
                        "operating_cash_flow", "fcf"}
+
+
+# --- 재무 요약표와 대시보드 (C-47) ----------------------------------------------------------
+
+def _row(body, key):
+    return next(r for r in body["table"]["rows"] if r["key"] == key)
+
+
+def test_statement_table_rows_and_yoy(analysis):
+    body, _, _ = analysis
+    table = body["table"]
+    assert table["years"] == [2021, 2022, 2023, 2024, 2025] and table["latest_year"] == 2025 and table["unit"] == "백만원"
+    revenue = _row(body, "revenue")
+    assert [c["display"] for c in revenue["cells"]] == ["279,604,799", "302,231,360", "258,935,494", "300,870,903",
+                                                         "333,605,938"]
+    yoy = {y["year"]: (y["display"], y["direction"]) for y in revenue["yoy"]}
+    assert yoy[2023] == ("-14.33%", "down")   # (258,935,494 − 302,231,360) ÷ 302,231,360
+    assert yoy[2025] == ("+10.88%", "up")
+    assert yoy[2021] == (None, None)          # 2020 자료가 없다
+    assets = _row(body, "total_assets")      # 계정 금액 행(손 기록: 566,942,110 / 514,531,948)
+    assert assets["kind"] == "account" and assets["cells"][-1]["display"] == "566,942,110"
+    assert dict((y["year"], y["display"]) for y in assets["yoy"])[2025] == "+10.19%"
+
+
+def test_statement_table_ratio_rows_have_no_yoy(analysis):
+    body, _, _ = analysis
+    margin = _row(body, "operating_margin")
+    assert margin["kind"] == "ratio" and margin["yoy"] is None
+    assert [c["display"] for c in margin["cells"]] == ["18.47%", "14.35%", "2.54%", "10.88%", "13.07%"]
+    assert _row(body, "roe")["cells"][0]["label"] == "산출 불가(기초 자료 없음)"
+    assert _row(body, "investing_cash_flow")["yoy"] is None  # 음수가 흔한 현금흐름은 증감률을 쓰지 않는다
+
+
+def test_dashboard(analysis):
+    body, _, _ = analysis
+    d = body["dashboard"]
+    # 당기순이익(백만원): 39,907,450 / 55,654,077 / 15,487,100 / 34,451,351 / 45,206,805
+    assert d["net_income"]["readable"] == "45조 2,068억원"
+    assert d["net_income"]["max"] == {"year": 2022, "readable": "55조 6,541억원"}
+    assert d["net_income"]["min"] == {"year": 2023, "readable": "15조 4,871억원"}
+    assert [o["metric_key"] for o in d["revenue"]["others"]] == ["operating_income", "operating_cash_flow", "fcf"]
+    assert [(r["name"], r["readable"]) for r in d["ratios"]] == [
+        ("영업이익률", "13.07%"), ("순이익률", "13.55%"), ("ROE", "10.78%"), ("부채비율", "29.94%")]

@@ -486,6 +486,85 @@ def section_answer(key: str, metrics: dict, year: int, headline: list[str], tren
     return f"이어서 나타난 변화 {len(trends)}개와 전년 대비 확인할 변화 {len(watch)}개를 아래에 정리했다."
 
 
+# --- 재무 요약표와 대시보드 (C-47) -----------------------------------------------------------
+
+# (키, 이름, 종류). 종류: "metric"(지표 값), "account"(계정 금액), "ratio"(비율, 작고 흐리게)
+TABLE_ROWS = (
+    ("revenue", "매출액", "metric"),
+    ("operating_income", "영업이익", "metric"),
+    ("operating_margin", "영업이익률", "ratio"),
+    ("net_income", "당기순이익", "metric"),
+    ("net_margin", "순이익률", "ratio"),
+    ("roe", "ROE", "ratio"),
+    ("total_assets", "자산총계", "account"),
+    ("total_liabilities", "부채총계", "account"),
+    ("total_equity", "자본총계", "account"),
+    ("debt_ratio", "부채비율", "ratio"),
+    ("current_ratio", "유동비율", "ratio"),
+    ("operating_cash_flow", "영업활동현금흐름", "metric"),
+    ("investing_cash_flow", "투자활동현금흐름", "metric"),
+    ("financing_cash_flow", "재무활동현금흐름", "metric"),
+    ("fcf", "잉여현금흐름(FCF)", "metric"),
+)
+NO_YOY_KEYS = {"investing_cash_flow", "financing_cash_flow"}  # 음수가 흔해 증감률이 헷갈린다
+DASHBOARD_RATIOS = ("operating_margin", "net_margin", "roe", "debt_ratio")
+
+
+def _yoy_cell(current, base) -> dict | None:
+    """전년 대비 증감률. 금액의 전년 값이 0 이하이면 증감률을 내지 않는다."""
+    if current is None or base is None:
+        return None
+    if base <= 0:
+        return {"display": "전년 0 이하", "direction": None}
+    change = Decimal(current - base) / Decimal(base)
+    direction = "up" if change > 0 else "down" if change < 0 else "flat"
+    return {"display": _signed(_percent(change), change < 0), "direction": direction}
+
+
+def statement_table(series: Series, metrics: dict, unit: DisplayUnit) -> dict:
+    """연도가 열, 항목이 행인 요약표. 금액은 원문 단위(정확한 값), 금액 행 아래에 전년 대비 증감률."""
+    rows = []
+    for key, label, kind in TABLE_ROWS:
+        cells, yoy = [], []
+        for year in series.years:
+            if kind == "account":
+                amount = series.amount(year, key)
+                cells.append({"year": year, "display": None if amount is None else format_amount(amount, unit),
+                              "readable": None if amount is None else readable_won(amount), "label": None if amount is not None else "공시 미제공"})
+                base = series.amount(year - 1, key)
+            else:
+                m = metrics[key][year]
+                cells.append({"year": year, "display": value_display(m, unit), "readable": readable_display(m),
+                              "label": m.label})
+                amount = m.value if m.status == OK and m.unit == WON else None
+                prev = metrics[key].get(year - 1)
+                base = prev.value if prev is not None and prev.status == OK and prev.unit == WON else None
+            if kind != "ratio" and key not in NO_YOY_KEYS:
+                yoy.append({"year": year, **(_yoy_cell(amount, base) or {"display": None, "direction": None})})
+        rows.append({"key": key, "label": label, "kind": kind, "cells": cells,
+                     "yoy": yoy if kind != "ratio" and key not in NO_YOY_KEYS else None})
+    return {"years": series.years, "latest_year": series.years[-1], "unit": unit.name, "rows": rows}
+
+
+def dashboard(metrics: dict, year: int) -> dict:
+    """맨 위 세 칸: 당기순이익(최댓값·최솟값), 매출액과 주요 금액, 핵심 비율 4개."""
+    def extremes(key):
+        ok = {y: v for y, v in metrics[key].items() if v.status == OK}
+        if not ok:
+            return None, None
+        high, low = max(ok, key=lambda y: ok[y].value), min(ok, key=lambda y: ok[y].value)
+        return ({"year": high, "readable": readable_display(ok[high])}, {"year": low, "readable": readable_display(ok[low])})
+
+    high, low = extremes("net_income")
+    latest = lambda key: {"metric_key": key, "name": _name(key), "readable": readable_display(metrics[key][year]),  # noqa: E731
+                          "label": metrics[key][year].label}
+    return {
+        "net_income": {**latest("net_income"), "max": high, "min": low},
+        "revenue": {**latest("revenue"), "others": [latest(k) for k in ("operating_income", "operating_cash_flow", "fcf")]},
+        "ratios": [latest(k) for k in DASHBOARD_RATIOS],
+    }
+
+
 # --- 전체 응답 --------------------------------------------------------------------------
 
 def build_analysis(series: Series, context: dict, sources: dict[int, dict], profile: dict | None,
@@ -535,6 +614,8 @@ def build_analysis(series: Series, context: dict, sources: dict[int, dict], prof
         },
         "summary": summary,
         "core": core,
+        "dashboard": dashboard(metrics, year),
+        "table": statement_table(series, metrics, unit),
         "sections": sections,
     }
 
