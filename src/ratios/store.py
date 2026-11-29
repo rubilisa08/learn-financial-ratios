@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ratios.hangul import choseong, has_hangul, search_pattern
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS companies (
     corp_code TEXT PRIMARY KEY, corp_name TEXT NOT NULL, stock_code TEXT NOT NULL, modify_date TEXT
@@ -59,6 +61,7 @@ CREATE TABLE IF NOT EXISTS request_log (
 MIGRATIONS = {
     "reports": (("mode", "TEXT NOT NULL DEFAULT 'learning'"), ("history_snapshot_id", "INTEGER"),
                 ("history_note", "TEXT")),
+    "companies": (("choseong", "TEXT"),),  # 초성 검색(C-48)
 }
 
 FINISHED_RUN_STATUSES = ("done", "partial", "failed", "canceled", "interrupted")
@@ -80,6 +83,9 @@ class Store:
                 for name, ddl in columns:
                     if name not in existing:
                         db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+            missing = db.execute("SELECT corp_code, corp_name FROM companies WHERE choseong IS NULL").fetchall()
+            db.executemany("UPDATE companies SET choseong = ? WHERE corp_code = ?",
+                           [(choseong(r["corp_name"]), r["corp_code"]) for r in missing])
 
     @contextmanager
     def connect(self):
@@ -100,8 +106,9 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM companies")
             db.executemany(
-                "INSERT INTO companies (corp_code, corp_name, stock_code, modify_date) VALUES (?, ?, ?, ?)",
-                [(c["corp_code"], c["corp_name"].strip(), c["stock_code"].strip(), c.get("modify_date")) for c in listed],
+                "INSERT INTO companies (corp_code, corp_name, stock_code, modify_date, choseong) VALUES (?, ?, ?, ?, ?)",
+                [(c["corp_code"], c["corp_name"].strip(), c["stock_code"].strip(), c.get("modify_date"),
+                  choseong(c["corp_name"].strip())) for c in listed],
             )
             db.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('companies_updated_at', ?)", (updated_at,))
 
@@ -113,6 +120,8 @@ class Store:
     def search_companies(self, query: str, limit: int = 20) -> list[dict]:
         """이름에 검색어가 든 상장사, 또는 종목코드가 같은 상장사(C-46).
         순서: 종목코드 일치 → 이름이 같음 → 검색어로 시작 → 짧은 이름 → 종목코드(C-25)."""
+        if has_hangul(query):
+            return self._search_hangul(query, limit)
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self.connect() as db:
             rows = db.execute(
@@ -123,6 +132,22 @@ class Store:
                 (f"%{escaped}%", query, query, query, f"{escaped}%", limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def _search_hangul(self, query: str, limit: int) -> list[dict]:
+        """한글이 든 검색어: 초성 열로 좁히고 search_pattern으로 거른다(C-48).
+        순서: 종목코드 일치 → 이름이 같음 → 초성이 같음 → 이름 앞부분이 맞음 → 짧은 이름 → 종목코드."""
+        cho = choseong(query)
+        escaped = cho.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT corp_code, corp_name, stock_code, choseong FROM companies "
+                "WHERE choseong LIKE ? ESCAPE '\\' OR stock_code = ?", (f"%{escaped}%", query)).fetchall()
+        pattern = search_pattern(query)
+        found = [r for r in rows if r["stock_code"] == query or pattern.search(r["corp_name"])]
+        found.sort(key=lambda r: (r["stock_code"] != query, r["corp_name"] != query, r["choseong"] != cho,
+                                  not pattern.match(r["corp_name"]), len(r["corp_name"]), r["stock_code"]))
+        return [{"corp_code": r["corp_code"], "corp_name": r["corp_name"], "stock_code": r["stock_code"]}
+                for r in found[:limit]]
 
     def recent_companies(self, limit: int = 5) -> list[dict]:
         """최근에 리포트를 만든 회사(같은 회사는 한 번)."""

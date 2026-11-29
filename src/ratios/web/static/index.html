@@ -28,7 +28,11 @@
     <h1>어떤 회사를 분석할까요?</h1>
     <form id="search-form" class="search">
       <label for="search-input" class="sr-only">회사 이름</label>
-      <input id="search-input" type="search" placeholder="회사 이름 또는 종목코드 (예: 삼성전자, 현대자동차, 005930)" autocomplete="off">
+      <div class="combo">
+        <input id="search-input" type="search" placeholder="회사 이름, 초성, 종목코드 (예: 삼성전자, ㅅㅅㅈㅈ, 005930)" autocomplete="off"
+               role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggest-list">
+        <ul id="suggest-list" class="suggest" role="listbox" aria-label="자동완성 후보" hidden></ul>
+      </div>
       <button type="submit" id="search-button" disabled>검색</button>
     </form>
     <p class="muted" id="list-updated"></p>

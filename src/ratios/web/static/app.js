@@ -74,10 +74,84 @@ async function loadReports() {
 // --- S2 회사 고르기 ---------------------------------------------------------------
 $("search-input").addEventListener("input", (e) => {
   $("search-button").disabled = e.target.value.trim() === "";
+  scheduleSuggest();
 });
+
+// --- 자동완성 (C-48): 입력할 때마다 상장사 후보 8곳. 초성만 입력해도 된다 ---------------------
+const suggest = { timer: null, seq: 0, items: [], active: -1 };
+
+function hideSuggest() {
+  $("suggest-list").hidden = true;
+  $("search-input").setAttribute("aria-expanded", "false");
+  $("search-input").removeAttribute("aria-activedescendant");
+  suggest.items = [];
+  suggest.active = -1;
+}
+
+function scheduleSuggest() {
+  clearTimeout(suggest.timer);
+  const q = $("search-input").value.trim();
+  if (!q) { suggest.seq++; hideSuggest(); return; }
+  suggest.timer = setTimeout(() => fetchSuggest(q), 150);
+}
+
+async function fetchSuggest(q) {
+  const seq = ++suggest.seq;
+  try {
+    const data = await api(`/api/companies?q=${encodeURIComponent(q)}&limit=8`);
+    if (seq === suggest.seq) renderSuggest(data.candidates);
+  } catch {
+    hideSuggest();
+  }
+}
+
+function renderSuggest(candidates) {
+  const list = $("suggest-list");
+  suggest.items = candidates;
+  suggest.active = -1;
+  if (candidates.length === 0) {
+    list.replaceChildren(el("li", { class: "suggest-empty", role: "option", "aria-disabled": "true", text: "일치하는 상장사가 없습니다" }));
+  } else {
+    list.replaceChildren(...candidates.map((c, i) => {
+      const li = el("li", { id: `suggest-${i}`, role: "option", "aria-selected": "false" },
+        el("strong", { text: c.corp_name }), el("span", { class: "muted", text: c.stock_code }));
+      li.addEventListener("mousedown", (e) => { e.preventDefault(); pickSuggest(i); });
+      return li;
+    }));
+  }
+  list.hidden = false;
+  $("search-input").setAttribute("aria-expanded", "true");
+}
+
+function moveSuggest(step) {
+  if (!suggest.items.length) return;
+  suggest.active = (suggest.active + step + suggest.items.length) % suggest.items.length;
+  [...$("suggest-list").children].forEach((li, i) => li.setAttribute("aria-selected", String(i === suggest.active)));
+  const id = `suggest-${suggest.active}`;
+  $("search-input").setAttribute("aria-activedescendant", id);
+  document.getElementById(id).scrollIntoView({ block: "nearest" });
+}
+
+function pickSuggest(i) {
+  const c = suggest.items[i];
+  if (!c) return;
+  $("search-input").value = c.corp_name;
+  hideSuggest();
+  goToOptions({ corp_code: c.corp_code, corp_name: c.corp_name, stock_code: c.stock_code });
+}
+
+$("search-input").addEventListener("keydown", (e) => {
+  if (e.isComposing) return; // 한글 조합 중에는 키를 가로채지 않는다
+  if (e.key === "ArrowDown") { e.preventDefault(); if ($("suggest-list").hidden) scheduleSuggest(); else moveSuggest(1); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); moveSuggest(-1); }
+  else if (e.key === "Escape") hideSuggest();
+  else if (e.key === "Enter" && suggest.active >= 0) { e.preventDefault(); pickSuggest(suggest.active); }
+});
+$("search-input").addEventListener("blur", () => setTimeout(hideSuggest, 120));
 
 $("search-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  hideSuggest();
   const q = $("search-input").value.trim();
   if (!q) return;
   $("search-error").hidden = true;

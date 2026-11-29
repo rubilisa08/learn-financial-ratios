@@ -50,8 +50,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "dart_status": None}})
 
     @app.get("/api/companies")
-    def companies(q: str = ""):
-        return service.search_companies(q)
+    def companies(q: str = "", limit: int = 20):
+        return service.search_companies(q, limit)
 
     @app.get("/api/examples")
     def examples():

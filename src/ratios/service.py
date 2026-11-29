@@ -129,11 +129,13 @@ class ReportService:
 
         threading.Thread(target=work, name="company-refresh", daemon=True).start()
 
-    def search_companies(self, query: str) -> dict:
+    def search_companies(self, query: str, limit: int = 20) -> dict:
         query = (query or "").strip()
         if not query:
             raise ApiError(400, "invalid_input", "검색어를 입력해 주세요.", "회사 이름을 한 글자 이상 입력해 주세요.")
-        return {"list_updated_at": self.store.companies_updated_at(), "candidates": self.store.search_companies(query)}
+        limit = max(1, min(int(limit or 20), 20))
+        return {"list_updated_at": self.store.companies_updated_at(),
+                "candidates": self.store.search_companies(query, limit=limit)}
 
     def examples(self) -> dict:
         """회사 고르기 화면의 학습 예시와 최근 본 회사(C-46). 회사 목록에 있는 상장사만 보인다."""

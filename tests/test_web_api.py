@@ -264,3 +264,17 @@ def test_recent_companies_after_a_report(tmp_path):
     _create(client)
     recent = client.get("/api/examples").json()["recent"]
     assert recent == [{"corp_code": "00126380", "corp_name": "삼성전자", "stock_code": "005930"}]
+
+
+# --- 초성 검색과 자동완성 (C-48) ------------------------------------------------------------
+
+def test_choseong_search_api(tmp_path):
+    client, _ = _make(tmp_path)
+    names = [c["corp_name"] for c in client.get("/api/companies", params={"q": "ㅅㅅㅈ"}).json()["candidates"]]
+    assert names == ["삼성전자", "삼성전기"]  # 비상장 삼성전자서비스는 없다
+
+
+def test_autocomplete_limit(tmp_path):
+    client, _ = _make(tmp_path)
+    assert len(client.get("/api/companies", params={"q": "ㅅ", "limit": 1}).json()["candidates"]) == 1
+    assert len(client.get("/api/companies", params={"q": "ㅅ", "limit": 999}).json()["candidates"]) == 2  # 최대 20

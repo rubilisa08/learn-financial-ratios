@@ -206,3 +206,13 @@ table.fin tbody tr.row-metric, table.fin tbody tr.row-account { border-top: 1px 
 table.fin tbody tr.row-yoy td { font-size: .78rem; padding-top: 0; }
 table.fin tbody tr.row-ratio th { font-weight: 400; color: var(--muted); padding-left: 26px; font-size: .85rem; }
 table.fin tbody tr.row-ratio td { color: var(--muted); font-size: .85rem; }
+/* 자동완성 (C-48) */
+.combo { position: relative; flex: 1; min-width: 0; display: flex; }
+.combo input { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+.suggest { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 4px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 18px rgba(0, 0, 0, .12);
+  max-height: 320px; overflow-y: auto; }
+.suggest li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 6px; cursor: pointer; }
+.suggest li[aria-selected="true"], .suggest li:hover { background: var(--latest); }
+.suggest li strong { font-weight: 600; }
+.suggest .suggest-empty { color: var(--muted); cursor: default; }
