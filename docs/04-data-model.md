@@ -324,7 +324,7 @@ stateDiagram-v2
 2. 같은 회사·연도·보고서·연결/별도 조합에서 `is_latest`가 참인 수집본은 하나뿐이다.
 3. EXPLANATION, ATTEMPT는 자기 리포트의 수집본에 속한 RATIO_RESULT만 가리킨다. 다른 회사의 비율을 설명하거나 채점하는 일이 없어야 한다.
 4. 같은 리포트·비율·난이도에서 `is_current`가 참인 설명은 하나뿐이다.
-5. 학습자가 그 비율에 답을 내거나(ATTEMPT kind answer) 바로 보기를 하거나(kind reveal) 힌트 3단계를 열기 전에는, 화면에 보내는 응답에 RATIO_RESULT.value와 WRONG_ANSWER.value를 넣지 않는다.
+5. 학습자가 그 비율을 맞히거나(ATTEMPT kind answer이고 정답 또는 기준 차이 인정) 바로 보기를 하거나(kind reveal) 힌트 3단계를 열기 전에는, 틀린 답을 냈더라도, 화면에 보내는 응답에 RATIO_RESULT.value와 WRONG_ANSWER.value를 넣지 않는다.
 6. 인증키는 어느 표에도 넣지 않는다. RUN.error_message와 REQUEST_LOG.response에도 섞여 들어가지 않게 한다.
 7. 모의 데이터로 만든 수집본을 실제 수집본과 같은 표에 넣어야 한다면 구분하는 열을 추가하고 화면에 "모의 데이터"로 표시한다.
 

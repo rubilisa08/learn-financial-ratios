@@ -71,15 +71,15 @@ sequenceDiagram
     participant L as 언어 모델
 
     U->>W: "시작하기" 누름
-    W->>A: POST /api/reports (회사, 연도, 보고서, 연결/별도, 난이도, requestId)
-    A->>D: requestId 중복 확인
-    alt 같은 requestId와 같은 입력이 이미 있다
-        D-->>A: 저장해 둔 reportId, runId
+    W->>A: POST /api/reports (회사, 연도, 보고서, 연결/별도, 난이도, request_id)
+    A->>D: request_id 중복 확인
+    alt 같은 request_id와 같은 입력이 이미 있다
+        D-->>A: 저장해 둔 report_id, run_id
     else 처음 온 요청
         A->>D: 리포트와 작업 생성 (상태: 대기)
         A->>R: 작업 시작
     end
-    A-->>W: reportId, runId (바로 응답)
+    A-->>W: report_id, run_id (바로 응답)
 
     loop 작업이 끝날 때까지
         W->>A: GET /api/reports/{id}
@@ -129,7 +129,7 @@ sequenceDiagram
 
     R->>D: 작업 상태를 완료 또는 부분 완료로 변경
     W->>A: GET /api/reports/{id}
-    A-->>W: 계정 표, 카드, 출처 (값은 풀었거나 바로 보기를 한 카드만)
+    A-->>W: 계정 표, 카드, 출처 (값은 맞혔거나 힌트 3단계를 열었거나 바로 보기를 한 카드만)
     W-->>U: 학습 리포트 표시
 ```
 
@@ -149,7 +149,7 @@ sequenceDiagram
 
     W-->>U: 카드 표시 (산식, 계정 값, 답 입력 칸)
     U->>W: 답 입력 (예: ROE 10.36)
-    W->>A: POST /api/reports/{id}/attempts (ratioKey, answer, requestId)
+    W->>A: POST /api/reports/{id}/attempts (ratio_key, answer, request_id)
     A->>J: 답 판정 요청
     J->>D: 정답 값과 오답 값 읽기
     J->>J: 소수 둘째 자리 반올림으로 비교
@@ -163,7 +163,7 @@ sequenceDiagram
         J-->>A: 오답, 진단 "유형을 찾지 못함"
     end
     A->>D: 풀이 기록 저장 (답, 판정, 진단)
-    A-->>W: 판정과 진단, attemptId
+    A-->>W: 판정과 진단, attempt_id
     W-->>U: 결과 표시. 정답이면 값, 사실 문장, 근거 펼침
 
     opt 오답이고 학습자가 힌트를 누름
@@ -259,10 +259,10 @@ sequenceDiagram
     participant L as 언어 모델
 
     U->>W: 난이도를 중급으로 바꿈 (또는 카드 하나의 "다시 만들기")
-    W->>A: POST /api/reports/{id}/explanations (level, ratioKeys, requestId)
+    W->>A: POST /api/reports/{id}/explanations (level, ratio_keys, request_id)
     A->>D: 설명 작업 생성
     A->>R: 작업 시작
-    A-->>W: runId
+    A-->>W: run_id
     R->>D: 저장된 비율 결과 읽기 (DART 호출 없음)
     loop 대상 비율마다
         R->>L: 같은 값과 산식, 새 난이도
@@ -275,7 +275,7 @@ sequenceDiagram
     W-->>U: 리포트 다시 표시
 
     U->>W: 카드에 "이해가 안 됐다" 또는 "설명이 틀린 것 같아요" 표시
-    W->>A: POST /api/reports/{id}/feedback (ratioKey, explanationVersion, kind)
+    W->>A: POST /api/reports/{id}/feedback (ratio_key, explanation_version, kind)
     A->>D: 피드백 저장 (어느 버전의 설명에 대한 것인지 함께)
     A-->>W: 저장됨
 ```

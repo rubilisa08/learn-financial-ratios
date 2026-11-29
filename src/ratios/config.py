@@ -33,3 +33,29 @@ def get_dart_api_key(env_file: Path | None = None) -> str:
             ".env에 따옴표나 다른 글자가 섞이지 않았는지 확인해 주세요."
         )
     return key
+
+
+def get_anthropic_api_key(env_file: Path | None = None) -> str:
+    """질문 도우미용 `.env`의 ANTHROPIC_API_KEY(DECISIONS.md D-20). 값은 어디에도 출력하지 않는다."""
+    load_dotenv(env_file or PROJECT_ROOT / ".env", override=False)
+    key = (os.environ.get("ANTHROPIC_API_KEY") or "").strip()
+    if not key:
+        raise ConfigError("ANTHROPIC_API_KEY가 비어 있습니다. .env에 Anthropic API 키를 넣어 주세요.")
+    if not key.startswith("sk-ant-") or any(c.isspace() for c in key):
+        raise ConfigError("ANTHROPIC_API_KEY 형식이 맞지 않습니다. sk-ant-로 시작하는 키인지, 따옴표나 공백이 없는지 확인해 주세요.")
+    return key
+
+
+def load_env(env_file: Path | None = None) -> None:
+    load_dotenv(env_file or PROJECT_ROOT / ".env", override=False)
+
+
+def get_openai_api_key(env_file: Path | None = None) -> str:
+    """질문 도우미용 `.env`의 OPENAI_API_KEY(DECISIONS.md D-21). 값은 어디에도 출력하지 않는다."""
+    load_env(env_file)
+    key = (os.environ.get("OPENAI_API_KEY") or "").strip()
+    if not key:
+        raise ConfigError("OPENAI_API_KEY가 비어 있습니다. .env에 OpenAI API 키를 넣어 주세요.")
+    if not key.startswith("sk-") or key.startswith("sk-ant-") or any(c.isspace() for c in key):
+        raise ConfigError("OPENAI_API_KEY 형식이 맞지 않습니다. OpenAI 키(sk-proj- 등)인지, 따옴표나 공백이 없는지 확인해 주세요.")
+    return key

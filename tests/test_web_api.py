@@ -238,3 +238,29 @@ def test_index_page_is_served(tmp_path):
     res = client.get("/")
     assert res.status_code == 200
     assert "공시로 배우는 재무제표" in res.text
+
+
+# --- 학습 예시와 종목코드 검색 (C-46) -----------------------------------------------------
+
+def test_stock_code_search_finds_the_company(tmp_path):
+    client, _ = _make(tmp_path)
+    body = client.get("/api/companies", params={"q": "005930"}).json()
+    assert body["candidates"][0] == {"corp_code": "00126380", "corp_name": "삼성전자", "stock_code": "005930"}
+
+
+def test_examples_show_only_listed_companies_with_note(tmp_path):
+    client, _ = _make(tmp_path)  # 테스트 회사 목록에는 삼성전자·삼성전기만 있다
+    body = client.get("/api/examples").json()
+    assert "투자 추천이 아니라" in body["note"]
+    assert [e["corp_name"] for e in body["examples"]] == ["삼성전자"]
+    example = body["examples"][0]
+    assert example["stock_code"] == "005930" and example["lesson"] == "연결과 별도의 차이"
+    assert example["suggest"] == {"mode": "analysis", "fs_div": "CFS", "bsns_year": "2025"}
+    assert body["recent"] == []
+
+
+def test_recent_companies_after_a_report(tmp_path):
+    client, _ = _make(tmp_path)
+    _create(client)
+    recent = client.get("/api/examples").json()["recent"]
+    assert recent == [{"corp_code": "00126380", "corp_name": "삼성전자", "stock_code": "005930"}]

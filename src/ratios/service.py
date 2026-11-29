@@ -19,6 +19,10 @@ from pathlib import Path
 from typing import Callable
 
 from ratios.accounts import extract_accounts
+from ratios.analysis_view import build_analysis
+from ratios.examples import EXAMPLE_NOTE, EXAMPLES
+from ratios import assistant
+from ratios.calc import display_value
 from ratios.calc import BalanceCheckError, compute_ratios
 from ratios.config import ConfigError, get_dart_api_key
 from ratios.dart import FS_DIVS, NEXT_ACTION, DartClient, DartError, DartErrorKind
@@ -31,6 +35,7 @@ from ratios.display import (
     infer_display_unit,
 )
 from ratios.store import FINISHED_RUN_STATUSES, Store, now
+from ratios.timeseries import ReportInput, SeriesError, build_series
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +43,9 @@ NOTICE = "학습용이며 투자 판단 자료가 아님"
 REPORT_NAMES = {"11011": "사업보고서"}
 FS_DIV_NAMES = {"CFS": "연결", "OFS": "별도"}
 LEVELS = ("basic", "intermediate")
+MODES = ("learning", "analysis")  # D-18
+PROFILE_MAX_AGE = timedelta(days=7)
+FIRST_DART_YEAR = 2015
 FEATURE_STAGES = ("v1", "v2", "v3", "v4")
 COMPANY_LIST_MAX_AGE = timedelta(days=7)
 HIDDEN_CARD_FIELDS = ("value", "prior_value", "substitution", "fact_sentence")
@@ -64,6 +72,10 @@ class Settings:
     dart_factory: Callable[[], object] | None = None  # 테스트에서 가짜 클라이언트를 넣는다
     run_jobs_inline: bool = False  # 테스트에서 작업을 요청 안에서 바로 실행한다
     auto_refresh_companies: bool = True
+    llm_factory: Callable[[], object] | None = None  # 질문 도우미. None이면 꺼져 있다(테스트 기본값)
+    assistant_daily_limit: int = 100  # 하루 언어 모델 호출 상한(C-43)
+    assistant_in_learning: bool = True  # 학습 모드에서도 질문 창을 연다(C-43)
+    assistant_provider_label: str = "외부 AI 서비스"  # 화면 안내 문구에 쓴다(D-21)
 
 
 @dataclass
@@ -123,6 +135,16 @@ class ReportService:
             raise ApiError(400, "invalid_input", "검색어를 입력해 주세요.", "회사 이름을 한 글자 이상 입력해 주세요.")
         return {"list_updated_at": self.store.companies_updated_at(), "candidates": self.store.search_companies(query)}
 
+    def examples(self) -> dict:
+        """회사 고르기 화면의 학습 예시와 최근 본 회사(C-46). 회사 목록에 있는 상장사만 보인다."""
+        items = []
+        for example in EXAMPLES:
+            company = self.store.get_company(example["corp_code"])
+            if company:
+                items.append({**company, "lesson": example["lesson"], "detail": example["detail"],
+                              "suggest": example["suggest"]})
+        return {"note": EXAMPLE_NOTE, "examples": items, "recent": self.store.recent_companies()}
+
     # --- 중복 요청 -----------------------------------------------------------------
 
     def _idempotent(self, request_id: str, scope: str, inputs: dict, action: Callable[[], dict]) -> dict:
@@ -146,6 +168,7 @@ class ReportService:
         reprt_code = str(body.get("reprt_code", ""))
         fs_div = str(body.get("fs_div", ""))
         level = str(body.get("level", "basic"))
+        mode = str(body.get("mode", "learning"))
 
         def invalid(message, action="입력을 확인해 주세요."):
             return ApiError(400, "invalid_input", message, action)
@@ -160,14 +183,18 @@ class ReportService:
             raise invalid("연결(CFS) 또는 별도(OFS)를 골라 주세요.")
         if level not in LEVELS:
             raise invalid("난이도는 입문 또는 중급을 골라 주세요.")
+        if mode not in MODES:
+            raise invalid("모드는 학습(learning) 또는 분석(analysis)을 골라 주세요.")
         company = self.store.get_company(corp_code)
         if company is None:
             raise invalid("회사 목록에 있는 상장사가 아닙니다.", "회사를 다시 검색해 골라 주세요.")
 
-        inputs = {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div, "level": level}
+        inputs = {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": reprt_code, "fs_div": fs_div,
+                  "level": level, "mode": mode}
 
         def action():
-            report_id = self.store.create_report(company, bsns_year, reprt_code, fs_div, level, self.settings.feature_stage)
+            report_id = self.store.create_report(company, bsns_year, reprt_code, fs_div, level,
+                                                 self.settings.feature_stage, mode)
             run_id = self.store.create_run(report_id, "create")
             return {"report_id": report_id, "run_id": run_id, "status": "queued", "_start": True}
 
@@ -235,8 +262,11 @@ class ReportService:
                 return
             self.store.update_run(run_id, step="calculating")
             self.store.update_report(report_id, snapshot_id=snapshot["id"])
-            accounts = extract_accounts(self._load_items(snapshot))
-            compute_ratios(accounts)  # 합계 검사가 맞지 않으면 여기서 멈춘다
+            if report["mode"] == "analysis":
+                self._prepare_analysis(report, report_id, force_fetch)
+            else:
+                accounts = extract_accounts(self._load_items(snapshot))
+                compute_ratios(accounts)  # 합계 검사가 맞지 않으면 여기서 멈춘다
         except BalanceCheckError as exc:
             self._fail(run_id, report_id, {
                 "kind": "balance_check", "message": f"자산총계와 부채총계 + 자본총계가 맞지 않습니다. {exc}",
@@ -245,6 +275,10 @@ class ReportService:
             return
         except DartError as exc:
             self._fail(run_id, report_id, _dart_error_body(exc))
+            return
+        except SeriesError as exc:
+            self._fail(run_id, report_id, {"kind": "data_check", "message": str(exc),
+                                           "next_action": "같은 기준의 보고서인지 확인해 주세요.", "dart_status": None})
             return
         except ConfigError as exc:
             self._fail(run_id, report_id, {"kind": "auth_key", "message": str(exc),
@@ -260,20 +294,21 @@ class ReportService:
         self.store.update_run(run_id, status="done", finished_at=now())
         self.store.update_report(report_id, status="ready")
 
-    def _fetch_snapshot(self, report: dict) -> dict:
+    def _fetch_snapshot(self, report: dict, bsns_year: str | None = None) -> dict:
+        bsns_year = bsns_year or report["bsns_year"]
         client = self._dart()
         try:
-            result = client.fetch_full_statements(report["corp_code"], report["bsns_year"], report["reprt_code"], report["fs_div"])
+            result = client.fetch_full_statements(report["corp_code"], bsns_year, report["reprt_code"], report["fs_div"])
             if client.leaks_key(result.raw):
                 raise DartError(DartErrorKind.UNKNOWN, "응답에 인증키가 들어 있어 저장하지 않았습니다")
         finally:
             client.close()
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f")
-        path = self.raw_dir / (f"fnlttSinglAcntAll_{report['corp_code']}_{report['bsns_year']}_"
+        path = self.raw_dir / (f"fnlttSinglAcntAll_{report['corp_code']}_{bsns_year}_"
                                f"{report['reprt_code']}_{report['fs_div']}_{stamp}.json")
         path.write_bytes(result.raw)
         rcept_no = result.items[0].get("rcept_no") if result.items else None
-        snapshot_id = self.store.add_snapshot(report["corp_code"], report["bsns_year"], report["reprt_code"],
+        snapshot_id = self.store.add_snapshot(report["corp_code"], bsns_year, report["reprt_code"],
                                               report["fs_div"], rcept_no, result.fetched_at, path)
         return self.store.get_snapshot(snapshot_id)
 
@@ -281,12 +316,187 @@ class ReportService:
     def _load_items(snapshot: dict) -> list[dict]:
         return json.loads(Path(snapshot["raw_path"]).read_text(encoding="utf-8")).get("list") or []
 
+    # --- 분석 모드 (docs/07, D-18) ---------------------------------------------------
+
+    def _prepare_analysis(self, report: dict, report_id: int, force_fetch: bool) -> None:
+        """2년 전 사업보고서와 기업개황을 더 받는다. 둘 다 실패해도 리포트는 만든다. 합칠 수 없으면 SeriesError."""
+        year = str(int(report["bsns_year"]) - 2)
+        history, note = None, None
+        if int(year) < FIRST_DART_YEAR:
+            note = f"DART 재무제표 API는 {FIRST_DART_YEAR}년부터라 {year} 사업보고서는 받지 않았습니다."
+        else:
+            history = None if force_fetch else self.store.latest_snapshot(
+                report["corp_code"], year, report["reprt_code"], report["fs_div"])
+            if history is None:
+                try:
+                    history = self._fetch_snapshot(report, year)
+                except DartError as exc:
+                    note = f"{year} 사업보고서를 받지 못해 3개 연도만 보여 줍니다({exc.message})."
+        self.store.update_report(report_id, history_snapshot_id=history["id"] if history else None, history_note=note)
+        self._refresh_profile(report["corp_code"], force_fetch)
+        build_series(self._analysis_inputs(self.store.get_report(report_id)))
+
+    def _refresh_profile(self, corp_code: str, force: bool) -> None:
+        cached = self.store.get_profile(corp_code)
+        if cached and not force:
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(cached["fetched_at"])
+            if age < PROFILE_MAX_AGE:
+                return
+        client = self._dart()
+        try:
+            if hasattr(client, "fetch_company"):
+                self.store.save_profile(corp_code, client.fetch_company(corp_code))
+        except DartError as exc:
+            log.warning("기업개황을 받지 못했습니다: %s", exc.kind)
+        finally:
+            client.close()
+
+    def _analysis_snapshots(self, report: dict) -> list[dict]:
+        ids = [report["snapshot_id"], report.get("history_snapshot_id")]
+        return [s for s in (self.store.get_snapshot(i) for i in ids if i) if s]
+
+    def _analysis_inputs(self, report: dict) -> list[ReportInput]:
+        return [ReportInput(int(s["bsns_year"]), s["reprt_code"], s["fs_div"], s["rcept_no"], self._load_items(s))
+                for s in self._analysis_snapshots(report)]
+
+    def _analysis_body(self, report: dict, body: dict) -> dict:
+        sources = {}
+        for snap in self._analysis_snapshots(report):
+            items = self._load_items(snap)
+            rcept = snap["rcept_no"]
+            sources[int(snap["bsns_year"])] = {
+                "bsns_year": int(snap["bsns_year"]), "report_name": f"{snap['bsns_year']} 사업보고서",
+                "period_names": _period_names(items) or {}, "rcept_no": rcept,
+                "source_url": f"https://dart.fss.or.kr/dsaf001/main.do?rcpNo={rcept}" if rcept else None,
+                "fetched_at": snap["fetched_at"],
+            }
+        try:
+            series = build_series(self._analysis_inputs(report))
+        except SeriesError:
+            return body
+        company = self.store.get_company(report["corp_code"]) or {}
+        profile = self.store.get_profile(report["corp_code"])
+        analysis = build_analysis(
+            series,
+            {"corp_name": report["corp_name"], "stock_code": company.get("stock_code"),
+             "bsns_year": report["bsns_year"], "history_note": report.get("history_note")},
+            sources, profile["data"] if profile else None, report["level"],
+        )
+        analysis["header"].update({"level": report["level"], "report_name": REPORT_NAMES.get(report["reprt_code"]),
+                                   "corp_code": report["corp_code"]})
+        body.update(analysis)
+        return body
+
+    # --- 질문 도우미 (docs/08, D-20) -------------------------------------------------
+
+    def list_questions(self, report_id: int) -> dict:
+        if self.store.get_report(report_id) is None:
+            raise ApiError(404, "not_found", "리포트를 찾을 수 없습니다.", "목록으로 돌아가 주세요.")
+        notice = self._notice()
+        return {"notice": notice, "questions": [{**_chat_view(row), "notice": notice} for row in self.store.list_chats(report_id)]}
+
+    def _notice(self) -> str:
+        return assistant.NOTICE_TEMPLATE.format(provider=self.settings.assistant_provider_label)
+
+    def ask_question(self, report_id: int, body: dict) -> dict:
+        question = " ".join(str(body.get("question", "")).split())
+        if not question:
+            raise ApiError(400, "invalid_input", "질문을 입력해 주세요.", "리포트의 숫자나 용어에 대해 물어봐 주세요.")
+        if len(question) > 500:
+            raise ApiError(400, "invalid_input", "질문은 500자까지 받습니다.", "질문을 짧게 나눠 주세요.")
+        report = self.get_report(report_id)
+        has_data = report.get("sections") is not None or bool(report.get("cards"))
+        if not has_data:
+            raise ApiError(400, "invalid_input", "리포트가 준비된 뒤에 물어봐 주세요.", "숫자가 보이면 다시 시도해 주세요.")
+        if report.get("mode", "learning") == "learning" and not self.settings.assistant_in_learning:
+            raise ApiError(400, "invalid_input", "이 리포트에서는 질문 도우미를 쓰지 않습니다.", "분석 모드 리포트에서 물어봐 주세요.")
+        return self._idempotent(str(body.get("request_id", "")), f"question:{report_id}", {"question": question},
+                                lambda: self._answer(report_id, report, question))
+
+    def _answer(self, report_id: int, report: dict, question: str) -> dict:
+        raw = self.store.get_report(report_id)
+        snapshot_key = f"{raw['snapshot_id']}:{raw.get('history_snapshot_id')}:{raw['feature_stage']}"
+        saved = self.store.find_chat(report_id, snapshot_key, question)
+        if saved:
+            return {**_chat_view(saved), "reused": True, "notice": self._notice()}
+        row = {"report_id": report_id, "snapshot_key": snapshot_key, "question": question, "normalized": question,
+               "cited_json": "[]", "see_also_json": "[]", "attempts": 0, "llm_calls": 0, "problems_json": "[]",
+               "local_date": date.today().isoformat()}
+        if assistant.is_investment_question(question):
+            row.update(kind="investment", text=assistant.FIXED["investment"], source="fixed", checked=1)
+            return {**_chat_view({**row, "id": self.store.save_chat(row)}), "notice": self._notice()}
+        if self.settings.llm_factory is None:
+            raise _assistant_unavailable()
+        try:
+            llm = self.settings.llm_factory()
+        except ConfigError:
+            raise _assistant_unavailable() from None
+        if self.store.count_llm_calls(row["local_date"]) >= self.settings.assistant_daily_limit:
+            raise ApiError(429, "ai_limit", f"오늘 질문 도우미 사용 한도({self.settings.assistant_daily_limit}번)에 닿았습니다.",
+                           "내일 다시 물어보거나 카드의 설명을 확인해 주세요.")
+        context = assistant.build_context(report)
+        hidden = self._hidden_values(raw, report)
+        messages = []
+        for past in self.store.list_chats(report_id, limit=6):
+            if past["source"] == "ai" and past["checked"]:
+                messages += [{"role": "user", "content": past["question"]}, {"role": "assistant", "content": past["text"]}]
+        messages.append({"role": "user", "content": question})
+        system = assistant.system_blocks(context)
+        started, answer, problems, usage, model = datetime.now(timezone.utc), None, [], {}, None
+        for attempt in (1, 2):
+            row["attempts"], row["llm_calls"] = attempt, attempt
+            try:
+                result = llm.ask(system, messages)
+            except assistant.AssistantTimeout:
+                row.update(kind="error", text=assistant.FIXED["timeout"], source="fixed", checked=0)
+                break
+            except assistant.AssistantRefusal:
+                row.update(kind="refusal", text=assistant.FIXED["refusal"], source="fixed", checked=0)
+                break
+            except assistant.AssistantUnavailable as exc:
+                text = assistant.FIXED.get(f"unavailable_{exc.reason}", assistant.FIXED["unavailable"])
+                row.update(kind="error", text=text, source="fixed", checked=0)
+                break
+            answer, usage, model = result["answer"], result.get("usage", {}), result.get("model")
+            problems = assistant.check_answer(answer, context, hidden)
+            if not problems:
+                row.update(kind=answer["kind"], text=answer["text"], source="ai", checked=1,
+                           cited_json=json.dumps(_cited(answer, context), ensure_ascii=False),
+                           see_also_json=json.dumps(answer.get("see_also") or [], ensure_ascii=False))
+                break
+            messages = messages + [{"role": "assistant", "content": json.dumps(answer, ensure_ascii=False)},
+                                   {"role": "user", "content": assistant.feedback_message(problems)}]
+        else:
+            row.update(kind="check_failed", text=assistant.FIXED["check_failed"], source="fixed", checked=0)
+        row.update(problems_json=json.dumps(problems), model=model, input_tokens=usage.get("input_tokens"),
+                   output_tokens=usage.get("output_tokens"), cache_read_tokens=usage.get("cache_read_input_tokens"),
+                   elapsed_ms=int((datetime.now(timezone.utc) - started).total_seconds() * 1000))
+        return {**_chat_view({**row, "id": self.store.save_chat(row)}), "notice": self._notice()}
+
+    def _hidden_values(self, raw: dict, report: dict) -> set[str]:
+        """학습 모드에서 아직 열리지 않은 카드의 정답 표시값. 답에 나오면 안 된다(C-27)."""
+        if report.get("mode") == "analysis" or not report.get("cards"):
+            return set()
+        closed = {c["ratio_key"] for c in report["cards"] if c.get("value") is None and not c.get("unavailable")}
+        if not closed:
+            return set()
+        snapshot = self.store.get_snapshot(raw["snapshot_id"])
+        results = compute_ratios(extract_accounts(self._load_items(snapshot)))
+        values = set()
+        for key in closed:
+            for which in ("current", "prior"):
+                shown = display_value(results[key], which)
+                if shown is not None:
+                    values.add(str(shown))
+        return values
+
     # --- 화면용 응답 -----------------------------------------------------------------
 
     def list_reports(self) -> dict:
         return {"reports": [
             {"report_id": r["id"], "corp_name": r["corp_name"], "bsns_year": r["bsns_year"], "fs_div": r["fs_div"],
-             "fs_div_name": FS_DIV_NAMES[r["fs_div"]], "status": r["status"], "run_status": r["run_status"],
+             "fs_div_name": FS_DIV_NAMES[r["fs_div"]], "mode": r["mode"], "status": r["status"],
+             "run_status": r["run_status"],
              "created_at": r["created_at"]}
             for r in self.store.list_reports()
         ]}
@@ -310,8 +520,12 @@ class ReportService:
         if body["run"]:
             body["run"]["run_id"] = body["run"].pop("id")
         snapshot = self.store.get_snapshot(report["snapshot_id"]) if report["snapshot_id"] else None
+        body["mode"] = report["mode"]
         if snapshot is None:
             return body
+        if report["mode"] == "analysis":
+            body.pop("accounts")
+            return self._analysis_body(report, body)
 
         items = self._load_items(snapshot)
         accounts = extract_accounts(items)
@@ -342,6 +556,24 @@ class ReportService:
                     card[key] = None
         body["cards"] = cards
         return body
+
+
+def _assistant_unavailable() -> ApiError:
+    return ApiError(503, "ai_unavailable", "질문 도우미가 꺼져 있습니다.",
+                    ".env에 OPENAI_API_KEY 또는 ANTHROPIC_API_KEY를 넣고 서버를 다시 켜 주세요.")
+
+
+def _cited(answer: dict, context: dict) -> list[dict]:
+    names = {m["metric_key"]: m["name"] for m in context.get("metrics", [])}
+    return [{"metric_key": c["metric_key"], "year": c["year"], "name": names.get(c["metric_key"])}
+            for c in answer.get("cited") or []]
+
+
+def _chat_view(row: dict) -> dict:
+    return {"question_id": row["id"], "question": row["question"], "kind": row["kind"], "text": row["text"],
+            "cited": json.loads(row["cited_json"]), "see_also": json.loads(row["see_also_json"]),
+            "source": row["source"], "checked": bool(row["checked"]), "attempts": row["attempts"],
+            "reused": False, "notice": row.get("notice") or assistant.NOTICE}
 
 
 def _period_names(items: list[dict]) -> dict | None:

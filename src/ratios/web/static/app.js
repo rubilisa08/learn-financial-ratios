@@ -8,7 +8,7 @@ const state = { company: null, reportId: null, runId: null, pollTimer: null };
 function show(view) {
   for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
   if (view === "list") loadReports();
-  if (view === "search") $("search-input").focus();
+  if (view === "search") { $("search-input").focus(); loadExamples(); }
   if (view !== "report") stopPolling();
 }
 
@@ -60,7 +60,7 @@ async function loadReports() {
     for (const r of reports) {
       const status = r.run_status ? RUN_TEXT[r.run_status] || r.run_status : "";
       const button = el("button", { type: "button" },
-        el("span", { text: `${r.corp_name} · ${r.bsns_year} 사업보고서 · ${r.fs_div_name}` }),
+        el("span", { text: `${r.corp_name} · ${r.bsns_year} 사업보고서 · ${r.fs_div_name} · ${r.mode === "analysis" ? "분석" : "학습"}` }),
         el("span", { class: "badge", text: status }));
       button.addEventListener("click", () => openReport(r.report_id));
       list.append(el("li", {}, button));
@@ -106,12 +106,47 @@ $("search-form").addEventListener("submit", async (e) => {
   }
 });
 
-$("to-options").addEventListener("click", () => {
-  if (!state.company) return;
-  $("options-title").textContent = `${state.company.corp_name} · 조건 고르기`;
+function goToOptions(company, suggest = null, hint = null) {
+  state.company = company;
+  $("options-title").textContent = `${company.corp_name} · 조건 고르기`;
   $("options-error").hidden = true;
+  $("options-hint").hidden = !hint;
+  $("options-hint").textContent = hint || "";
+  if (suggest) {
+    const form = $("options-form");
+    const pick = (name, value) => { const input = form.querySelector(`input[name=${name}][value=${value}]`); if (input) input.checked = true; };
+    pick("mode", suggest.mode);
+    pick("fs_div", suggest.fs_div);
+    if ([...$("year").options].some((o) => o.value === suggest.bsns_year)) $("year").value = suggest.bsns_year;
+  }
   show("options");
+}
+
+$("to-options").addEventListener("click", () => {
+  if (state.company) goToOptions(state.company);
 });
+
+// --- 학습 예시와 최근 본 회사 (C-46) ------------------------------------------------
+async function loadExamples() {
+  let data;
+  try { data = await api("/api/examples"); } catch { return; }
+  const company = (c) => ({ corp_code: c.corp_code, corp_name: c.corp_name, stock_code: c.stock_code });
+  $("recent-box").hidden = data.recent.length === 0;
+  $("recent-list").replaceChildren(...data.recent.map((c) => {
+    const chip = el("button", { type: "button", class: "chip", text: `${c.corp_name} · ${c.stock_code}` });
+    chip.addEventListener("click", () => goToOptions(company(c)));
+    return chip;
+  }));
+  $("examples-box").hidden = data.examples.length === 0;
+  $("examples-note").textContent = data.note;
+  $("examples-list").replaceChildren(...data.examples.map((ex) => {
+    const button = el("button", { type: "button", class: "example" },
+      el("strong", { text: `${ex.corp_name} · ${ex.lesson}` }),
+      el("span", { class: "muted", text: ex.detail }));
+    button.addEventListener("click", () => goToOptions(company(ex), ex.suggest, `학습 예시: ${ex.lesson} — ${ex.detail}`));
+    return el("li", {}, button);
+  }));
+}
 
 // --- S3 조건 고르기 ---------------------------------------------------------------
 (function fillYears() {
@@ -134,6 +169,7 @@ $("start").addEventListener("click", async () => {
         reprt_code: "11011",
         fs_div: form.querySelector("input[name=fs_div]:checked").value,
         level: form.querySelector("input[name=level]:checked").value,
+        mode: form.querySelector("input[name=mode]:checked").value,
         request_id: requestId(),
       },
     });
@@ -155,6 +191,7 @@ async function openReport(reportId) {
   state.reportId = reportId;
   show("report");
   $("report-body").hidden = true;
+  $("analysis-body").hidden = true;
   $("report-error").hidden = true;
   await poll();
 }
@@ -179,7 +216,11 @@ async function poll() {
     showError($("report-error"), { message: "서버가 꺼져 작업이 중단되었습니다.", next_action: "다시 가져오기를 눌러 주세요." });
   }
   $("refresh").hidden = working;
-  if (data.header.display_unit) renderReport(data);
+  if (data.mode === "analysis") {
+    if (data.sections) renderAnalysis(data);
+  } else if (data.header.display_unit) renderReport(data);
+  const ready = !working && (data.sections || (data.cards && data.cards.length));
+  if (ready) renderAsk(data); else $("ask-panel").hidden = true;
   if (working) state.pollTimer = setTimeout(poll, 1000);
 }
 

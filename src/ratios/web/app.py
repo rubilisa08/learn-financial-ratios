@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ratios.config import PROJECT_ROOT
+from ratios.llm import default_llm, provider_label
 from ratios.service import ApiError, ReportService, Settings
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -23,6 +24,9 @@ def default_settings() -> Settings:
     return Settings(
         data_dir=Path(os.environ.get("APP_DATA_DIR", PROJECT_ROOT / "data")),
         feature_stage=os.environ.get("APP_FEATURE_STAGE", "v1"),
+        llm_factory=default_llm,
+        assistant_provider_label=provider_label(),
+        assistant_daily_limit=int(os.environ.get("APP_ASSISTANT_DAILY_LIMIT", "100")),
     )
 
 
@@ -49,6 +53,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def companies(q: str = ""):
         return service.search_companies(q)
 
+    @app.get("/api/examples")
+    def examples():
+        return service.examples()
+
     @app.post("/api/reports", status_code=202)
     async def create_report(request: Request):
         body = await request.json()
@@ -68,6 +76,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def refresh_report(report_id: int, request: Request):
         body = await request.json()
         return service.refresh_report(report_id, str((body or {}).get("request_id", "")))
+
+    @app.get("/api/reports/{report_id}/questions")
+    def list_questions(report_id: int):
+        return service.list_questions(report_id)
+
+    @app.post("/api/reports/{report_id}/questions")
+    async def ask_question(report_id: int, request: Request):
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ApiError(400, "invalid_input", "요청 형식이 맞지 않습니다.", "입력을 확인해 주세요.")
+        return service.ask_question(report_id, body)
 
     @app.post("/api/runs/{run_id}/cancel")
     def cancel_run(run_id: int):

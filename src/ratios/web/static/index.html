@@ -28,7 +28,7 @@
     <h1>어떤 회사를 분석할까요?</h1>
     <form id="search-form" class="search">
       <label for="search-input" class="sr-only">회사 이름</label>
-      <input id="search-input" type="search" placeholder="예: 삼성전" autocomplete="off">
+      <input id="search-input" type="search" placeholder="회사 이름 또는 종목코드 (예: 삼성전자, 현대자동차, 005930)" autocomplete="off">
       <button type="submit" id="search-button" disabled>검색</button>
     </form>
     <p class="muted" id="list-updated"></p>
@@ -36,6 +36,15 @@
     <fieldset id="candidates" class="candidates" hidden>
       <legend class="sr-only">후보 회사</legend>
     </fieldset>
+    <div id="recent-box" class="pick-box" hidden>
+      <h2>최근 본 회사</h2>
+      <div id="recent-list" class="ask-chips"></div>
+    </div>
+    <div id="examples-box" class="pick-box" hidden>
+      <h2>처음이라면 이런 회사로 시작해 보세요</h2>
+      <p class="muted" id="examples-note"></p>
+      <ul id="examples-list" class="examples"></ul>
+    </div>
     <div class="actions">
       <button type="button" data-go="list">목록으로</button>
       <button type="button" class="primary" id="to-options" disabled>다음</button>
@@ -45,6 +54,7 @@
   <!-- S3 조건 고르기 -->
   <section id="view-options" class="view" hidden>
     <h1 id="options-title">조건 고르기</h1>
+    <p class="note" id="options-hint" hidden></p>
     <form id="options-form" class="options">
       <label for="year">사업연도</label>
       <select id="year"></select>
@@ -54,6 +64,11 @@
       <span class="choices">
         <label><input type="radio" name="fs_div" value="CFS" checked> 연결</label>
         <label><input type="radio" name="fs_div" value="OFS"> 별도</label>
+      </span>
+      <span class="label">모드</span>
+      <span class="choices">
+        <label><input type="radio" name="mode" value="learning" checked> 학습 <small class="muted">(먼저 계산해 보기)</small></label>
+        <label><input type="radio" name="mode" value="analysis"> 분석 <small class="muted">(5개 연도 지표 바로 보기)</small></label>
       </span>
       <span class="label">난이도</span>
       <span class="choices">
@@ -87,6 +102,19 @@
       <h2>재무비율</h2>
       <div id="cards"></div>
     </div>
+    <div id="analysis-body" hidden></div>
+    <details id="ask-panel" class="ask" hidden>
+      <summary>질문하기 <small class="muted">(AI · 이 리포트의 숫자와 용어만)</small></summary>
+      <p class="muted" id="ask-notice"></p>
+      <ol id="ask-history" class="ask-history"></ol>
+      <div id="ask-chips" class="ask-chips"></div>
+      <form id="ask-form" class="ask-form">
+        <label for="ask-input" class="sr-only">질문</label>
+        <textarea id="ask-input" rows="2" maxlength="500" placeholder="예: 이익만큼 실제 현금이 들어왔나요?"></textarea>
+        <button type="submit" class="primary" id="ask-send" disabled>보내기</button>
+      </form>
+      <div id="ask-error" class="error" hidden></div>
+    </details>
     <div class="actions">
       <button type="button" data-go="list">목록으로</button>
       <button type="button" id="refresh" hidden>다시 가져오기</button>
@@ -95,5 +123,7 @@
 </main>
 
 <script src="/static/app.js"></script>
+<script src="/static/analysis.js"></script>
+<script src="/static/ask.js"></script>
 </body>
 </html>

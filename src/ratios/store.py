@@ -37,11 +37,29 @@ CREATE TABLE IF NOT EXISTS runs (
     report_id INTEGER NOT NULL REFERENCES reports(id), kind TEXT NOT NULL, status TEXT NOT NULL,
     step TEXT, error_json TEXT, started_at TEXT, finished_at TEXT
 );
+CREATE TABLE IF NOT EXISTS company_profiles (
+    corp_code TEXT PRIMARY KEY, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    report_id INTEGER NOT NULL REFERENCES reports(id), snapshot_key TEXT NOT NULL,
+    question TEXT NOT NULL, normalized TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+    cited_json TEXT NOT NULL, see_also_json TEXT NOT NULL, source TEXT NOT NULL, checked INTEGER NOT NULL,
+    attempts INTEGER NOT NULL, llm_calls INTEGER NOT NULL, problems_json TEXT NOT NULL, model TEXT,
+    input_tokens INTEGER, output_tokens INTEGER, cache_read_tokens INTEGER, elapsed_ms INTEGER,
+    created_at TEXT NOT NULL, local_date TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS request_log (
     request_id TEXT NOT NULL, scope TEXT NOT NULL, input_hash TEXT NOT NULL,
     response_json TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (request_id, scope)
 );
 """
+
+# 이미 있는 DB에 더할 열(분석 모드, DECISIONS.md D-18·C-39)
+MIGRATIONS = {
+    "reports": (("mode", "TEXT NOT NULL DEFAULT 'learning'"), ("history_snapshot_id", "INTEGER"),
+                ("history_note", "TEXT")),
+}
 
 FINISHED_RUN_STATUSES = ("done", "partial", "failed", "canceled", "interrupted")
 
@@ -57,6 +75,11 @@ class Store:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as db:
             db.executescript(SCHEMA)
+            for table, columns in MIGRATIONS.items():
+                existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+                for name, ddl in columns:
+                    if name not in existing:
+                        db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
     @contextmanager
     def connect(self):
@@ -88,15 +111,31 @@ class Store:
         return row["value"] if row else None
 
     def search_companies(self, query: str, limit: int = 20) -> list[dict]:
-        """이름에 검색어가 든 상장사. 정확히 같은 이름 → 검색어로 시작 → 짧은 이름 → 종목코드 순(C-25)."""
+        """이름에 검색어가 든 상장사, 또는 종목코드가 같은 상장사(C-46).
+        순서: 종목코드 일치 → 이름이 같음 → 검색어로 시작 → 짧은 이름 → 종목코드(C-25)."""
         escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         with self.connect() as db:
             rows = db.execute(
-                "SELECT corp_code, corp_name, stock_code FROM companies WHERE corp_name LIKE ? ESCAPE '\\' "
-                "ORDER BY corp_name = ? DESC, corp_name LIKE ? ESCAPE '\\' DESC, length(corp_name), stock_code LIMIT ?",
-                (f"%{escaped}%", query, f"{escaped}%", limit),
+                "SELECT corp_code, corp_name, stock_code FROM companies "
+                "WHERE corp_name LIKE ? ESCAPE '\\' OR stock_code = ? "
+                "ORDER BY stock_code = ? DESC, corp_name = ? DESC, corp_name LIKE ? ESCAPE '\\' DESC, "
+                "length(corp_name), stock_code LIMIT ?",
+                (f"%{escaped}%", query, query, query, f"{escaped}%", limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def recent_companies(self, limit: int = 5) -> list[dict]:
+        """최근에 리포트를 만든 회사(같은 회사는 한 번)."""
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT corp_code, corp_name, MAX(id) AS last_id FROM reports GROUP BY corp_code "
+                "ORDER BY last_id DESC LIMIT ?", (limit,)).fetchall()
+        result = []
+        for row in rows:
+            company = self.get_company(row["corp_code"])
+            if company:
+                result.append(company)
+        return result
 
     def get_company(self, corp_code: str) -> dict | None:
         with self.connect() as db:
@@ -135,13 +174,15 @@ class Store:
 
     # --- 리포트와 작업 --------------------------------------------------------------
 
-    def create_report(self, company: dict, bsns_year, reprt_code, fs_div, level, feature_stage) -> int:
+    def create_report(self, company: dict, bsns_year, reprt_code, fs_div, level, feature_stage,
+                      mode: str = "learning") -> int:
         stamp = now()
         with self.connect() as db:
             cursor = db.execute(
                 "INSERT INTO reports (corp_code, corp_name, bsns_year, reprt_code, fs_div, level, feature_stage, "
-                "status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'preparing', ?, ?)",
-                (company["corp_code"], company["corp_name"], bsns_year, reprt_code, fs_div, level, feature_stage, stamp, stamp),
+                "mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'preparing', ?, ?)",
+                (company["corp_code"], company["corp_name"], bsns_year, reprt_code, fs_div, level, feature_stage, mode,
+                 stamp, stamp),
             )
             return cursor.lastrowid
 
@@ -203,6 +244,49 @@ class Store:
             )
             db.execute("UPDATE reports SET status = 'failed' WHERE status = 'preparing'")
             return cursor.rowcount
+
+    # --- 기업개황 --------------------------------------------------------------------
+
+    def save_profile(self, corp_code: str, data: dict) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO company_profiles (corp_code, data_json, fetched_at) VALUES (?, ?, ?)",
+                       (corp_code, json.dumps(data, ensure_ascii=False), now()))
+
+    def get_profile(self, corp_code: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT data_json, fetched_at FROM company_profiles WHERE corp_code = ?",
+                             (corp_code,)).fetchone()
+        return None if row is None else {"data": json.loads(row["data_json"]), "fetched_at": row["fetched_at"]}
+
+    # --- 질문 도우미 (docs/08) --------------------------------------------------------
+
+    def save_chat(self, row: dict) -> int:
+        row = {**row, "created_at": now()}
+        columns = ", ".join(row)
+        with self.connect() as db:
+            cursor = db.execute(f"INSERT INTO chat_messages ({columns}) VALUES ({', '.join('?' * len(row))})",
+                                tuple(row.values()))
+            return cursor.lastrowid
+
+    def find_chat(self, report_id: int, snapshot_key: str, normalized: str) -> dict | None:
+        """같은 리포트·같은 수집본·같은 질문에 검사를 통과한 답이 있으면 돌려준다."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM chat_messages WHERE report_id = ? AND snapshot_key = ? AND normalized = ? "
+                "AND checked = 1 ORDER BY id DESC LIMIT 1", (report_id, snapshot_key, normalized)).fetchone()
+        return dict(row) if row else None
+
+    def list_chats(self, report_id: int, limit: int | None = None) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT * FROM chat_messages WHERE report_id = ? ORDER BY id DESC LIMIT ?",
+                              (report_id, limit or -1)).fetchall()
+        return [dict(r) for r in reversed(rows)]
+
+    def count_llm_calls(self, local_date: str) -> int:
+        with self.connect() as db:
+            row = db.execute("SELECT COALESCE(SUM(llm_calls), 0) AS n FROM chat_messages WHERE local_date = ?",
+                             (local_date,)).fetchone()
+        return int(row["n"])
 
     # --- 중복 요청 -------------------------------------------------------------------
 

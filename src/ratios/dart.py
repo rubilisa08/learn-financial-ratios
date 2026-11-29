@@ -17,6 +17,7 @@ import httpx
 BASE_URL = "https://opendart.fss.or.kr/api"
 FULL_STATEMENTS_PATH = "/fnlttSinglAcntAll.json"
 CORP_CODE_PATH = "/corpCode.xml"
+COMPANY_PATH = "/company.json"
 
 # httpx는 INFO 수준에서 요청 주소를 로그로 남긴다. 주소에 인증키가 들어 있으므로 낮춘다.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -144,6 +145,26 @@ class DartClient:
         code = (status.group(1) or status.group(2)).decode() if status else ""
         text = (message.group(1) or message.group(2)).decode("utf-8", "replace") if message else "DART 오류"
         raise DartError(STATUS_TO_KIND.get(code, DartErrorKind.UNKNOWN), text, status=code or None)
+
+    def fetch_company(self, corp_code: str) -> dict:
+        """기업개황(company.json). 2026-11-29 실제 응답으로 항목을 확인했다(DECISIONS.md C-37)."""
+        if not re.fullmatch(r"\d{8}", corp_code or ""):
+            raise DartError(DartErrorKind.BAD_REQUEST, "회사 고유번호는 숫자 8자리여야 합니다")
+        try:
+            response = self._client.get(COMPANY_PATH, params={"crtfc_key": self._api_key, "corp_code": corp_code})
+        except httpx.HTTPError as exc:
+            raise DartError(DartErrorKind.NETWORK, f"DART에 연결하지 못했습니다: {type(exc).__name__}") from None
+        if response.status_code != 200:
+            raise DartError(DartErrorKind.NETWORK, f"DART가 HTTP {response.status_code}로 응답했습니다")
+        try:
+            data = response.json()
+        except ValueError:
+            raise DartError(DartErrorKind.UNKNOWN, "DART 응답이 JSON 형식이 아닙니다") from None
+        status = str(data.get("status", ""))
+        if status != "000":
+            raise DartError(STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN),
+                            str(data.get("message", "")).strip() or "DART 오류", status=status)
+        return data
 
     def fetch_full_statements(
         self, corp_code: str, bsns_year: str, reprt_code: str = "11011", fs_div: str = "CFS"
