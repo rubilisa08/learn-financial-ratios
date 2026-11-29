@@ -216,3 +216,7 @@ table.fin tbody tr.row-ratio td { color: var(--muted); font-size: .85rem; }
 .suggest li[aria-selected="true"], .suggest li:hover { background: var(--latest); }
 .suggest li strong { font-weight: 600; }
 .suggest .suggest-empty { color: var(--muted); cursor: default; }
+/* 표 단위 자동 선택: 누르면 원문 값 (C-49) */
+table.fin td.has-exact { cursor: pointer; text-decoration: underline dotted var(--line); text-underline-offset: 3px; }
+table.fin td.show-exact { font-size: .82rem; color: var(--accent); }
+.table-note { margin: 2px 0 8px; font-size: .88rem; }

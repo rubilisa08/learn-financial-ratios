@@ -316,15 +316,32 @@ function renderDashboard(data) {
   return el("div", { class: "dashboard" }, panel1, panel2, panel3);
 }
 
+/** 금액 칸: 짧은 값(조원·억원)을 보이고, 누르거나 마우스를 올리면 원문 단위 값을 보인다(C-49). */
+function amountCell(c, compact, unit, cls) {
+  const exact = c.display ? `${c.display}${unit}` : null;
+  if (!compact || !c.compact) return el("td", { class: cls, text: c.display ?? c.label ?? "" });
+  const td = el("td", { class: `${cls} has-exact`, tabindex: "0", title: `원문: ${exact}`, "aria-label": `${c.compact}${compact.name}, 원문 ${exact}`, text: c.compact });
+  const toggle = () => {
+    const showing = td.classList.toggle("show-exact");
+    td.textContent = showing ? c.display : c.compact;
+  };
+  td.addEventListener("click", toggle);
+  td.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+  return td;
+}
+
 function renderTable(data) {
   const t = data.table;
   const latestIdx = t.years.indexOf(t.latest_year);
-  const head = el("tr", {}, el("th", { class: "corner", text: `단위: ${t.unit}` }),
+  const compact = view.unitMode === "readable" ? t.compact_unit : null;
+  const head = el("tr", {}, el("th", { class: "corner", text: `단위: ${compact ? compact.name : t.unit}` }),
     ...t.years.map((y, i) => el("th", { class: i === latestIdx ? "latest" : "", text: `${y}` })));
   const body = el("tbody");
   for (const row of t.rows) {
     body.append(el("tr", { class: `row-${row.kind}` }, el("th", { scope: "row", text: row.label }),
-      ...row.cells.map((c, i) => el("td", { class: i === latestIdx ? "latest" : "", text: c.display ?? c.label ?? "" }))));
+      ...row.cells.map((c, i) => (row.kind === "ratio"
+        ? el("td", { class: i === latestIdx ? "latest" : "", text: c.display ?? c.label ?? "" })
+        : amountCell(c, compact, t.unit, i === latestIdx ? "latest" : "")))));
     if (row.yoy) {
       body.append(el("tr", { class: "row-yoy" }, el("th", { scope: "row", class: "sr-only", text: `${row.label} 전년 대비` }),
         ...row.yoy.map((y, i) => el("td", { class: `${i === latestIdx ? "latest " : ""}${y.direction || ""}`,
@@ -335,6 +352,9 @@ function renderTable(data) {
   box.append(el("div", { class: "row-between" },
     el("h2", { text: "재무 요약표" }),
     el("span", { class: "muted", text: "금액 아래 줄은 전년 대비 증감률 (▲ 증가 · ▼ 감소)" })));
+  box.append(el("p", { class: "muted table-note", text: compact
+    ? `${compact.note} 상단에서 "${t.unit}"을 고르면 원문 단위 표로 바뀝니다.`
+    : `원문 단위(${t.unit}) 그대로입니다. 상단에서 "조·억"을 고르면 읽기 쉬운 단위로 바뀝니다.` }));
   box.append(el("div", { class: "table-wrap" }, el("table", { class: "fin" }, el("thead", {}, head), body)));
   return box;
 }

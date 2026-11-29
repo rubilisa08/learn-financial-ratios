@@ -53,3 +53,25 @@ def per_hundred(ratio: Decimal) -> str:
     exact = abs(ratio) * 100
     rounded = _round(exact)
     return f"{rounded:,}" if Decimal(rounded) == exact else f"약 {rounded:,}"
+
+
+# --- 표 단위 자동 선택 (C-49) ---------------------------------------------------------------
+
+def compact_unit(max_abs_won: int | Decimal) -> dict | None:
+    """재무 요약표의 큰 단위. 가장 큰 금액이 10조 이상이면 조원(소수 첫째 자리), 100억 이상이면 억원(정수).
+    그보다 작으면 None(원문 단위 그대로 쓴다)."""
+    biggest = abs(Decimal(max_abs_won))
+    if biggest >= 10 * JO:
+        return {"name": "조원", "divisor": JO, "decimals": 1}
+    if biggest >= 100 * EOK:
+        return {"name": "억원", "divisor": EOK, "decimals": 0}
+    return None
+
+
+def compact_value(won: int | Decimal, unit: dict) -> str:
+    """표에 넣을 짧은 값. 예: 333605938000000원 → "333.6"(조원). 반올림은 ROUND_HALF_UP."""
+    step = Decimal(1).scaleb(-unit["decimals"])
+    value = (Decimal(won) / unit["divisor"]).quantize(step, ROUND_HALF_UP)
+    if value == 0:
+        value = abs(value)  # "-0.0"을 쓰지 않는다
+    return f"{value:,.{unit['decimals']}f}"

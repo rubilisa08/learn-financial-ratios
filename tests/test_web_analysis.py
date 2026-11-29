@@ -425,3 +425,44 @@ def test_dashboard(analysis):
     assert [o["metric_key"] for o in d["revenue"]["others"]] == ["operating_income", "operating_cash_flow", "fcf"]
     assert [(r["name"], r["readable"]) for r in d["ratios"]] == [
         ("영업이익률", "13.07%"), ("순이익률", "13.55%"), ("ROE", "10.78%"), ("부채비율", "29.94%")]
+
+
+# --- 표 단위 자동 선택 (C-49) ---------------------------------------------------------------
+
+from ratios.readable import compact_unit, compact_value  # noqa: E402
+
+
+@pytest.mark.parametrize("max_won, name, decimals", [
+    (566_942_110 * 10**6, "조원", 1),   # 삼성전자 자산총계(약 567조)
+    (10 * 10**12, "조원", 1),
+    (9_999 * 10**8, "억원", 0),         # 9,999억원
+    (100 * 10**8, "억원", 0),
+    (99 * 10**8, None, None),           # 100억 미만은 원문 단위 그대로
+])
+def test_compact_unit_choice(max_won, name, decimals):
+    unit = compact_unit(max_won)
+    assert (unit and unit["name"], unit and unit["decimals"]) == (name, decimals) if name else unit is None
+
+
+@pytest.mark.parametrize("won, unit_max, expected", [
+    (333_605_938 * 10**6, 10**14, "333.6"),     # 333.605938조
+    (-68_512_206 * 10**6, 10**14, "-68.5"),
+    (7_134 * 10**6, 10**14, "0.0"),            # 71억원은 조원 소수 첫째 자리에서 0.0
+    (51_200 * 10**6, 10**12, "512"),           # 512억원(억원 단위)
+    (1_234_560 * 10**6, 10**12, "12,346"),     # 1조 2,345.6억 → 12,346억
+])
+def test_compact_value(won, unit_max, expected):
+    assert compact_value(won, compact_unit(unit_max)) == expected
+
+
+def test_statement_table_compact_values(analysis):
+    body, _, _ = analysis
+    table = body["table"]
+    assert table["compact_unit"]["name"] == "조원" and table["compact_unit"]["decimals"] == 1
+    assert "반올림" in table["compact_unit"]["note"]
+    revenue = _row(body, "revenue")
+    # 279,604,799 / 302,231,360 / 258,935,494 / 300,870,903 / 333,605,938 (백만원)
+    assert [c["compact"] for c in revenue["cells"]] == ["279.6", "302.2", "258.9", "300.9", "333.6"]
+    assert revenue["cells"][-1]["display"] == "333,605,938"  # 정확한 원문 값도 그대로 보낸다
+    assert _row(body, "investing_cash_flow")["cells"][-1]["compact"] == "-68.5"
+    assert all(c["compact"] is None for c in _row(body, "operating_margin")["cells"])  # 비율 행은 그대로

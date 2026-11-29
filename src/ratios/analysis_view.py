@@ -15,7 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from ratios.display import UNIT_NOTE, DisplayUnit, format_amount, topic_particle
 from ratios.glossary import TERMS, definition
 from ratios.metrics import METRICS, OK, PERCENT, WON, MetricValue, compute_metrics, year_over_year
-from ratios.readable import per_hundred, plot_unit, readable_won
+from ratios.readable import compact_unit, compact_value, per_hundred, plot_unit, readable_won
 from ratios.timeseries import Series, series_display_unit
 
 NOTICE = "학습용이며 투자 판단 자료가 아님"
@@ -530,12 +530,13 @@ def statement_table(series: Series, metrics: dict, unit: DisplayUnit) -> dict:
             if kind == "account":
                 amount = series.amount(year, key)
                 cells.append({"year": year, "display": None if amount is None else format_amount(amount, unit),
-                              "readable": None if amount is None else readable_won(amount), "label": None if amount is not None else "공시 미제공"})
+                              "readable": None if amount is None else readable_won(amount),
+                              "label": None if amount is not None else "공시 미제공", "won": amount})
                 base = series.amount(year - 1, key)
             else:
                 m = metrics[key][year]
                 cells.append({"year": year, "display": value_display(m, unit), "readable": readable_display(m),
-                              "label": m.label})
+                              "label": m.label, "won": m.value if m.status == OK and m.unit == WON else None})
                 amount = m.value if m.status == OK and m.unit == WON else None
                 prev = metrics[key].get(year - 1)
                 base = prev.value if prev is not None and prev.status == OK and prev.unit == WON else None
@@ -543,7 +544,20 @@ def statement_table(series: Series, metrics: dict, unit: DisplayUnit) -> dict:
                 yoy.append({"year": year, **(_yoy_cell(amount, base) or {"display": None, "direction": None})})
         rows.append({"key": key, "label": label, "kind": kind, "cells": cells,
                      "yoy": yoy if kind != "ratio" and key not in NO_YOY_KEYS else None})
-    return {"years": series.years, "latest_year": series.years[-1], "unit": unit.name, "rows": rows}
+    # 표 단위 자동 선택(C-49): 금액 칸의 가장 큰 값으로 조원·억원을 고르고, 칸마다 짧은 값을 더한다
+    amounts = [Decimal(c["won"]) for r in rows for c in r["cells"] if c.get("won") is not None]
+    compact = compact_unit(max((abs(a) for a in amounts), default=0))
+    for row in rows:
+        for cell in row["cells"]:
+            won = cell.pop("won", None)
+            cell["compact"] = compact_value(won, compact) if compact and won is not None else None
+    compact_view = None if compact is None else {
+        "name": compact["name"], "decimals": compact["decimals"],
+        "note": (f"{compact['name']} 단위로" + (" 소수 첫째 자리까지" if compact["decimals"] else "") +
+                 " 반올림한 값입니다. 칸을 누르면 원문 단위 값이 보입니다."),
+    }
+    return {"years": series.years, "latest_year": series.years[-1], "unit": unit.name, "compact_unit": compact_view,
+            "rows": rows}
 
 
 def dashboard(metrics: dict, year: int) -> dict:
