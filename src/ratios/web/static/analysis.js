@@ -132,14 +132,29 @@ function termButtons(terms) {
     const pop = el("span", { class: "term-pop", role: "tooltip", text: t.definition });
     const button = el("button", { type: "button", class: "term", "aria-expanded": "false", text: t.term });
     const wrap = el("span", { class: "term-wrap" }, button, pop);
-    button.addEventListener("click", () => {
-      const open = wrap.classList.toggle("open");
-      button.setAttribute("aria-expanded", String(open));
+    button.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = !wrap.classList.contains("open");
+      closeTerms();
+      if (open) {
+        wrap.classList.add("open");
+        button.setAttribute("aria-expanded", "true");
+      }
     });
     box.append(wrap);
   }
   return box;
 }
+
+/** 열린 용어 설명을 모두 닫는다. 다른 용어를 열거나, 바깥을 누르거나, Esc를 누를 때. */
+function closeTerms() {
+  document.querySelectorAll(".term-wrap.open").forEach((w) => {
+    w.classList.remove("open");
+    w.querySelector(".term").setAttribute("aria-expanded", "false");
+  });
+}
+document.addEventListener("click", (e) => { if (!e.target.closest(".term-wrap")) closeTerms(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeTerms(); });
 
 const ARROWS = { up: "▲", down: "▼", flat: "→" };
 

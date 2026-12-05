@@ -117,7 +117,9 @@ table.mini th, table.mini td { padding: 4px 8px; }
 .term { padding: 0 8px; font-size: .8rem; border-style: dashed; border-radius: 999px; }
 .term-pop { display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 10; width: min(280px, 80vw);
   background: var(--ink); color: var(--card); border-radius: 8px; padding: 8px 10px; font-size: .85rem; line-height: 1.5; }
-.term-wrap:hover .term-pop, .term-wrap:focus-within .term-pop, .term-wrap.open .term-pop { display: block; }
+/* 설명은 눌러서 열고 다시 눌러서 닫는다. 마우스를 올리거나 초점만 있는 상태로는 열지 않는다 */
+.term-wrap.open .term-pop { display: block; }
+.term[aria-expanded="true"] { border-style: solid; background: var(--latest); }
 .facts { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; margin-top: 12px; }
 .facts h3 { margin: 0 0 6px; font-size: 1rem; }
 .facts ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
