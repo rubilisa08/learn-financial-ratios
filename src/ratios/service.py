@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from ratios.accounts import extract_accounts
-from ratios.analysis_view import build_analysis
+from ratios.analysis_view import build_analysis, compare_companies, export_facts, export_report, export_table
 from ratios.examples import EXAMPLE_NOTE, EXAMPLES
 from ratios import assistant
 from ratios.calc import display_value
@@ -34,6 +34,7 @@ from ratios.display import (
     format_amount,
     infer_display_unit,
 )
+from ratios.metrics import apply_financial, compute_metrics, is_financial
 from ratios.store import FINISHED_RUN_STATUSES, Store, now
 from ratios.timeseries import ReportInput, SeriesError, build_series
 
@@ -336,6 +337,9 @@ class ReportService:
                     note = f"{year} 사업보고서를 받지 못해 3개 연도만 보여 줍니다({exc.message})."
         self.store.update_report(report_id, history_snapshot_id=history["id"] if history else None, history_note=note)
         self._refresh_profile(report["corp_code"], force_fetch)
+        self._refresh_disclosures(report["corp_code"], int(report["bsns_year"]) - 4, force_fetch)
+        for div_year in (report["bsns_year"], str(int(report["bsns_year"]) - 2)):
+            self._refresh_dividends(report["corp_code"], div_year, force_fetch)
         build_series(self._analysis_inputs(self.store.get_report(report_id)))
 
     def _refresh_profile(self, corp_code: str, force: bool) -> None:
@@ -350,6 +354,39 @@ class ReportService:
                 self.store.save_profile(corp_code, client.fetch_company(corp_code))
         except DartError as exc:
             log.warning("기업개황을 받지 못했습니다: %s", exc.kind)
+        finally:
+            client.close()
+
+    def _refresh_disclosures(self, corp_code: str, first_year: int, force: bool) -> None:
+        """공시 타임라인용 목록(정기공시 A, 주요사항보고 B). 기업개황처럼 하루 동안 다시 쓰고, 실패해도 리포트는 만든다."""
+        cached = self.store.get_disclosures(corp_code)
+        if cached and not force and cached["data"].get("from") <= f"{first_year}0101":
+            age = datetime.now(timezone.utc) - datetime.fromisoformat(cached["fetched_at"])
+            if age < PROFILE_MAX_AGE:
+                return
+        client = self._dart()
+        try:
+            if not hasattr(client, "fetch_disclosures"):
+                return
+            end = datetime.now(timezone.utc).strftime("%Y%m%d")
+            items = [*client.fetch_disclosures(corp_code, f"{first_year}0101", end, "A"),
+                     *client.fetch_disclosures(corp_code, f"{first_year}0101", end, "B")]
+            self.store.save_disclosures(corp_code, {"from": f"{first_year}0101", "to": end, "items": items})
+        except DartError as exc:
+            log.warning("공시 목록을 받지 못했습니다: %s", exc.kind)
+        finally:
+            client.close()
+
+    def _refresh_dividends(self, corp_code: str, bsns_year: str, force: bool) -> None:
+        """배당(alotMatter). 사업보고서 기준이라 한 번 받으면 바뀌지 않는다. 다시 가져오기에서만 새로 받는다. 실패해도 리포트는 만든다."""
+        if int(bsns_year) < FIRST_DART_YEAR or (self.store.get_dividends(corp_code, bsns_year) and not force):
+            return
+        client = self._dart()
+        try:
+            if hasattr(client, "fetch_dividends"):
+                self.store.save_dividends(corp_code, bsns_year, client.fetch_dividends(corp_code, bsns_year))
+        except DartError as exc:
+            log.warning("배당 자료를 받지 못했습니다: %s", exc.kind)
         finally:
             client.close()
 
@@ -381,15 +418,79 @@ class ReportService:
         analysis = build_analysis(
             series,
             {"corp_name": report["corp_name"], "stock_code": company.get("stock_code"),
-             "bsns_year": report["bsns_year"], "history_note": report.get("history_note")},
+             "bsns_year": report["bsns_year"], "history_note": report.get("history_note"),
+             "collection": _collection_status(report),
+             "disclosures": self.store.get_disclosures(report["corp_code"]),
+             "dividends": {int(y): d for y in (report["bsns_year"], str(int(report["bsns_year"]) - 2))
+                           if (d := self.store.get_dividends(report["corp_code"], y))}},
             sources, profile["data"] if profile else None, report["level"],
         )
         analysis["header"].update({"level": report["level"], "report_name": REPORT_NAMES.get(report["reprt_code"]),
                                    "corp_code": report["corp_code"]})
+        analysis["suggestions"] = assistant.suggestions(analysis)
         body.update(analysis)
         return body
 
     # --- 질문 도우미 (docs/08, D-20) -------------------------------------------------
+
+    def compare(self, report_id: int, body: dict) -> dict:
+        """지금 보는 분석 리포트와 사용자가 고른 회사(1~3곳)를 나란히 본다(F-28).
+        같은 사업연도·같은 연결/별도 기준의 분석 리포트를 다시 쓰고, 없으면 새로 받는다. 준비 중인 회사는 pending으로 알린다."""
+        base = self.store.get_report(report_id)
+        if base is None:
+            raise ApiError(404, "not_found", "리포트를 찾을 수 없습니다.", "목록으로 돌아가 주세요.")
+        if base["mode"] != "analysis" or base["status"] != "ready":
+            raise ApiError(409, "not_ready", "분석 리포트가 준비된 뒤에 비교할 수 있습니다.", "잠시 뒤 다시 시도해 주세요.")
+        codes = body.get("corp_codes")
+        if not isinstance(codes, list) or not 1 <= len(codes) <= 3 or not all(isinstance(c, str) for c in codes):
+            raise ApiError(400, "invalid_input", "비교할 회사는 1~3곳을 골라 주세요.", "지금 보는 회사를 합쳐 최대 4곳까지 볼 수 있습니다.")
+        codes = [c for c in dict.fromkeys(codes) if c != base["corp_code"]]
+        reports, pending, failed = [base], [], []
+        for code in codes:
+            company = self.store.get_company(code)
+            if company is None:
+                raise ApiError(400, "invalid_input", "회사 목록에 있는 상장사가 아닙니다.", "회사를 다시 검색해 골라 주세요.")
+            found = self.store.find_analysis_report(code, base["bsns_year"], base["fs_div"])
+            if found is None:
+                new_id = self.store.create_report(company, base["bsns_year"], "11011", base["fs_div"], base["level"],
+                                                  self.settings.feature_stage, "analysis")
+                self._start(self.store.create_run(new_id, "create"), new_id, force_fetch=False)
+                found = self.store.get_report(new_id)
+            if found["status"] == "ready":
+                reports.append(found)
+            elif found["status"] == "failed":
+                failed.append(found["corp_name"])
+            else:
+                pending.append(found["corp_name"])
+        entries = []
+        for report in reports:
+            try:
+                series = build_series(self._analysis_inputs(report))
+            except SeriesError:
+                failed.append(report["corp_name"])
+                continue
+            profile = self.store.get_profile(report["corp_code"])
+            metrics = compute_metrics(series)
+            financial = is_financial(series, ((profile or {}).get("data") or {}).get("induty_code"))
+            if financial:
+                apply_financial(metrics)
+            entries.append({"name": report["corp_name"], "report_id": report["id"], "metrics": metrics,
+                            "financial": financial})
+        result = compare_companies(entries, int(base["bsns_year"])) if len(entries) >= 2 else None
+        return {"pending": pending, "failed": failed, "fs_div_name": FS_DIV_NAMES[base["fs_div"]],
+                "bsns_year": int(base["bsns_year"]), "comparison": result}
+
+    def export_report(self, report_id: int, part: str, fmt: str) -> str:
+        """재무 요약표(CSV·Markdown)나 사실 문장(Markdown)을 글자로 내보낸다(PRD 6-11, F-33)."""
+        if (part, fmt) not in (("table", "csv"), ("table", "md"), ("facts", "md"), ("report", "md")):
+            raise ApiError(400, "invalid_input", "내보낼 수 없는 형식입니다.",
+                           "표는 csv·md, 사실 문장과 리포트는 md로 받을 수 있습니다.")
+        body = self.get_report(report_id)
+        if body.get("mode") != "analysis" or not body.get("table"):
+            raise ApiError(409, "not_ready", "분석 리포트가 아직 준비되지 않았습니다.", "준비가 끝난 뒤 다시 시도해 주세요.")
+        if part == "report":
+            return export_report(body)
+        return export_table(body, fmt) if part == "table" else export_facts(body)
 
     def list_questions(self, report_id: int) -> dict:
         if self.store.get_report(report_id) is None:
@@ -462,7 +563,7 @@ class ReportService:
             answer, usage, model = result["answer"], result.get("usage", {}), result.get("model")
             problems = assistant.check_answer(answer, context, hidden)
             if not problems:
-                row.update(kind=answer["kind"], text=answer["text"], source="ai", checked=1,
+                row.update(kind=answer["kind"], text=assistant.finalize_text(answer), source="ai", checked=1,
                            cited_json=json.dumps(_cited(answer, context), ensure_ascii=False),
                            see_also_json=json.dumps(answer.get("see_also") or [], ensure_ascii=False))
                 break
@@ -609,3 +710,13 @@ def parse_corp_codes(content: bytes) -> list[dict]:
         companies.append({"corp_code": get("corp_code"), "corp_name": get("corp_name"),
                           "stock_code": get("stock_code"), "modify_date": get("modify_date")})
     return companies
+
+
+def _collection_status(report: dict) -> dict | None:
+    """분석 리포트의 수집 상태(PRD 6-3 \"수집 오류\"). 2년 전 사업보고서를 받지 못했으면 빠진 두 해를 알린다."""
+    note = report.get("history_note") or ""
+    if report.get("history_snapshot_id") or "받지 못해" not in note:
+        return None
+    year = int(report["bsns_year"]) - 2
+    return {"status": "error", "label": "수집 오류", "missing_years": [year - 2, year - 1],
+            "report_name": f"{year} 사업보고서", "note": note}

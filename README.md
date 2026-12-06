@@ -37,6 +37,7 @@ Python 3.12와 [uv](https://docs.astral.sh/uv/)를 쓴다.
 | [docs/06-screen-flow.md](docs/06-screen-flow.md) | 화면 흐름과 와이어프레임 (초안) |
 | [docs/07-analysis-mode.md](docs/07-analysis-mode.md) | 분석 모드 계획: 기존 구조 분석, DART 응답 확인, 브리프와 기존 결정의 충돌(결정 필요), A~F 화면 흐름, 구현 단계와 계산 기준 |
 | [docs/08-chatbot-plan.md](docs/08-chatbot-plan.md) | 질문 도우미(챗봇): 답하는 범위, 구조, 코드 검사, 모델·비용, 결정, 평가 세트. 1차 구현됨(실제 모델 확인 전) |
+| [docs/09-analysis-screen-design.md](docs/09-analysis-screen-design.md) | 분석 모드 화면 설계(외부 조언 반영): 구역 구조, 지표 상세, 현금흐름, 값이 없을 때의 표시, 회사 비교, 공시 타임라인. 설계만 있고 구현 전 |
 
 ## 데이터 출처
 

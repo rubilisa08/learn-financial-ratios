@@ -251,3 +251,45 @@ def test_quota_error_shows_billing_guidance(tmp_path):
     client, _, report_id = _make(tmp_path, llm=FakeLLM([AssistantUnavailable("quota", reason="quota")]))
     body = _ask(client, report_id, "ROE는?").json()
     assert body["source"] == "fixed" and "사용 한도(크레딧)" in body["text"] and "Billing" in body["text"]
+
+
+# --- A3 확장 (PRD 6-10, F-32, C-59) ---------------------------------------------------------------
+
+def test_context_carries_relations_checks_and_disclosure_slots(analysis_body):
+    context = build_context(analysis_body)
+    assert context["facts"]["relations"] == next(s for s in analysis_body["sections"] if s["key"] == "A")["relations"]
+    roe = next(m for m in context["metrics"] if m["metric_key"] == "roe")
+    assert "ROE 변화가 순이익 변화 때문인지 확인" in roe["checks"] and roe["facts"]
+    assert context["sector"]["name"] is None and context["sector"]["notices"] == []
+    assert isinstance(context["disclosures"], list)  # 가짜 DART에는 공시검색이 없어 비어 있다
+    assert "dividends" not in context
+
+
+def test_instructions_ask_for_order_and_disclosure_links():
+    from ratios.assistant import INSTRUCTIONS, NOT_IN_DATA_LEAD
+    assert "① 질문과 관련된 숫자" in INSTRUCTIONS and "③ 더 확인할 항목" in INSTRUCTIONS
+    assert NOT_IN_DATA_LEAD in INSTRUCTIONS and "원인이라고 말하지 않는다" in INSTRUCTIONS
+
+
+def test_analysis_report_has_suggestions(analysis_body):
+    assert analysis_body["suggestions"][:3] == ["최근 5년간 매출과 이익은 어떻게 변했나?", "이익만큼 현금이 들어왔나?",
+                                                "부채비율은 어떻게 읽어야 하나?"]
+
+
+def test_suggestions_add_dividend_and_change_year():
+    from ratios.assistant import suggestions
+    body = {"sections": [{"key": "E", "dividends": {"available": True}}],
+            "timeline": {"groups": [{"year": None, "points": []},
+                                    {"year": 2025, "points": [{"direction": "up"}]},
+                                    {"year": 2023, "points": [{"direction": "down"}]}]}}
+    assert suggestions(body)[3:] == ["배당은 당기순이익의 몇 %였나?", "2023년 숫자가 크게 변한 이유는 어디서 확인하나?"]
+
+
+def test_not_in_data_answer_starts_with_fixed_sentence(tmp_path):
+    answer = good(text="2025년 ROE는 10.78%다. 변한 이유는 사업보고서에서 확인한다.", kind="not_in_data")
+    answer["see_also"] = ["사업보고서 (2025.12) 접수번호 20260310002820"]
+    client, _, report_id = _make(tmp_path, FakeLLM([answer]))
+    res = _ask(client, report_id, "ROE가 왜 올랐나?").json()
+    assert res["kind"] == "not_in_data"
+    assert res["text"] == "이 리포트의 자료로는 분석할 수 없습니다. 2025년 ROE는 10.78%다. 변한 이유는 사업보고서에서 확인한다."
+    assert res["see_also"] == ["사업보고서 (2025.12) 접수번호 20260310002820"]

@@ -121,3 +121,37 @@ def test_key_with_surrounding_whitespace_is_trimmed(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text(f"DART_API_KEY=\t{FAKE_KEY}  \n", encoding="utf-8")
     assert get_dart_api_key(env) == FAKE_KEY
+
+
+# --- 공시검색 (list.json, C-56). 요청 항목은 개발가이드 apiId=2019001, 응답 모양은 2026-12-05 실제 응답과 같다
+
+def _item(no, name="사업보고서 (2025.12)", dt="20260310"):
+    return {"corp_cls": "Y", "corp_name": "회사", "corp_code": "00126380", "stock_code": "005930", "report_nm": name,
+            "rcept_no": no, "flr_nm": "회사", "rcept_dt": dt, "rm": ""}
+
+
+def test_fetch_disclosures_pages_through_and_keeps_key_out():
+    seen = []
+
+    def handler(request):
+        params = dict(request.url.params)
+        seen.append(params)
+        page = int(params["page_no"])
+        return _json_response({"status": "000", "message": "정상", "page_no": page, "total_page": 2,
+                               "list": [_item(f"2026000000000{page}")]})
+
+    items = _client(handler).fetch_disclosures("00126380", "20210101", "20261205", "A")
+    assert [s["page_no"] for s in seen] == ["1", "2"]
+    assert seen[0]["pblntf_ty"] == "A" and seen[0]["page_count"] == "100" and seen[0]["bgn_de"] == "20210101"
+    assert [i["rcept_no"] for i in items] == ["20260000000001", "20260000000002"]
+    assert items[0]["kind"] == "A" and set(items[0]) == {"rcept_dt", "report_nm", "rcept_no", "rm", "flr_nm", "kind"}
+    assert FAKE_KEY not in json.dumps(items)
+
+
+def test_fetch_disclosures_no_data_is_empty_and_errors_are_classified():
+    assert _client(lambda r: _json_response({"status": "013", "message": "조회된 데이타가 없습니다."})).fetch_disclosures(
+        "00126380", "20210101", "20261205", "B") == []
+    with pytest.raises(DartError) as exc:
+        _client(lambda r: _json_response({"status": "020", "message": "요청 제한"})).fetch_disclosures(
+            "00126380", "20210101", "20261205", "A")
+    assert exc.value.kind == DartErrorKind.RATE_LIMIT

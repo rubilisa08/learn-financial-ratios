@@ -7,6 +7,7 @@ const state = { company: null, reportId: null, runId: null, pollTimer: null };
 
 function show(view) {
   for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
+  if (view !== "report" && location.search) history.replaceState(null, "", "/");
   if (view === "list") loadReports();
   if (view === "search") { $("search-input").focus(); loadExamples(); }
   if (view !== "report") stopPolling();
@@ -263,6 +264,7 @@ function stopPolling() {
 
 async function openReport(reportId) {
   state.reportId = reportId;
+  history.replaceState(null, "", `/?report=${reportId}`); // 주소를 복사해 다시 열 수 있게 한다(F-33)
   show("report");
   $("report-body").hidden = true;
   $("analysis-body").hidden = true;
@@ -382,4 +384,5 @@ document.addEventListener("click", (e) => {
   show(target.dataset.go);
 });
 
-show("list");
+const linked = Number(new URLSearchParams(location.search).get("report"));
+if (linked > 0) openReport(linked); else show("list");

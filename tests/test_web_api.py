@@ -278,3 +278,20 @@ def test_autocomplete_limit(tmp_path):
     client, _ = _make(tmp_path)
     assert len(client.get("/api/companies", params={"q": "ㅅ", "limit": 1}).json()["candidates"]) == 1
     assert len(client.get("/api/companies", params={"q": "ㅅ", "limit": 999}).json()["candidates"]) == 2  # 최대 20
+
+
+def test_screen_files_are_revalidated(tmp_path):
+    """고친 화면이 브라우저 캐시 때문에 안 보이지 않도록 화면 파일은 no-cache로 보낸다."""
+    client, _ = _make(tmp_path)
+    for path in ("/", "/static/app.js", "/static/style.css", "/static/analysis.js"):
+        assert client.get(path).headers["cache-control"] == "no-cache", path
+    assert "cache-control" not in client.get("/api/reports").headers
+
+
+def test_index_versions_screen_files(tmp_path):
+    """화면 파일 주소에 수정 시각이 붙어, 파일이 바뀌면 브라우저가 새로 받는다."""
+    from ratios.web.app import STATIC_DIR
+    html = _make(tmp_path)[0].get("/").text
+    for name in ("app.js", "analysis.js", "style.css"):
+        version = int((STATIC_DIR / name).stat().st_mtime)
+        assert f'/static/{name}?v={version}"' in html

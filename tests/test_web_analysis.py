@@ -113,6 +113,7 @@ def test_header(analysis):
     assert h["profile"] == {"corp_name": "삼성전자(주)", "stock_code": "005930", "market": "유가증권시장",
                             "induty_code": "264", "est_dt": "19690113", "acc_mt": "12", "hm_url": "www.samsung.com/sec"}
     assert h["history_note"] is None and h["notice"] == "학습용이며 투자 판단 자료가 아님"
+    assert h["collection"] is None
 
 
 def test_learning_mode_is_the_default_and_unchanged(tmp_path):
@@ -137,6 +138,9 @@ def test_separate_statements_report(tmp_path):
     assert body["status"] == "ready" and body["header"]["fs_div_name"] == "별도"
     assert body["header"]["years"] == [2023, 2024, 2025]
     assert "2023 사업보고서를 받지 못해 3개 연도만 보여 줍니다" in body["header"]["history_note"]
+    collection = body["header"]["collection"]  # 수집 오류 상태(PRD 6-3): 빠진 두 해와 받지 못한 보고서
+    assert collection["status"] == "error" and collection["label"] == "수집 오류"
+    assert collection["missing_years"] == [2021, 2022] and collection["report_name"] == "2023 사업보고서"
     debt = _card(body, "debt_ratio")
     assert debt["value"]["display"] == "41.12%"  # 별도 부채총계 104,571,968 ÷ 자본총계 254,330,083
 
@@ -466,3 +470,50 @@ def test_statement_table_compact_values(analysis):
     assert revenue["cells"][-1]["display"] == "333,605,938"  # 정확한 원문 값도 그대로 보낸다
     assert _row(body, "investing_cash_flow")["cells"][-1]["compact"] == "-68.5"
     assert all(c["compact"] is None for c in _row(body, "operating_margin")["cells"])  # 비율 행은 그대로
+
+
+# --- 복사·내보내기 (PRD 6-11, F-33) -------------------------------------------------------------
+
+def test_export_table_csv_uses_exact_values(analysis):
+    body, _, client = analysis
+    res = client.get(f"/api/reports/{body['report_id']}/export?part=table&format=csv")
+    assert res.status_code == 200 and res.headers["content-type"].startswith("text/csv")
+    lines = res.text.splitlines()
+    assert lines[0].startswith('"삼성전자 · 연결 · 금액 단위 백만원')
+    assert lines[1] == "항목,2021,2022,2023,2024,2025"
+    revenue = next(line for line in lines if line.startswith("매출액,"))
+    assert revenue.endswith('"333,605,938"')  # 반올림한 조원이 아니라 원문 단위의 정확한 값
+    assert lines[-1] == "학습용이며 투자 판단 자료가 아님"
+
+
+def test_export_table_markdown_and_facts(analysis):
+    body, _, client = analysis
+    md = client.get(f"/api/reports/{body['report_id']}/export?part=table&format=md").text
+    assert "| 항목 | 2021 | 2022 | 2023 | 2024 | 2025 |" in md and "| 매출액 |" in md
+    facts = client.get(f"/api/reports/{body['report_id']}/export?part=facts&format=md").text
+    assert facts.startswith("## 삼성전자 2021~2025년 재무 분석 (연결)")
+    assert "### 숫자 사이의 관계" in facts and "접수번호" in facts and facts.rstrip().endswith("학습용이며 투자 판단 자료가 아님")
+
+
+def test_export_rejects_unknown_format(analysis):
+    body, _, client = analysis
+    res = client.get(f"/api/reports/{body['report_id']}/export?part=facts&format=csv")
+    assert res.status_code == 400 and res.json()["error"]["kind"] == "invalid_input"
+
+
+def test_export_report_file(analysis):
+    body, _, client = analysis
+    res = client.get(f"/api/reports/{body['report_id']}/export?part=report&format=md")
+    assert res.status_code == 200
+    assert res.headers["content-disposition"] == f'attachment; filename="analysis-report-{body["report_id"]}.md"'
+    md = res.text
+    assert md.startswith("# 삼성전자 기업 분석 리포트 (2021~2025년, 연결)")
+    for heading in ("## 1. 기업 개요", "## 2. 성장성 분석", "## 3. 수익성 분석", "## 4. 안정성 분석", "## 5. 현금흐름 분석",
+                    "## 6. 분석 요약", "## 출처"):
+        assert heading in md
+    assert "| ROE (자기자본이익률) |" in md and "10.78%" in md
+    for section in body["sections"]:
+        if section.get("answer") and section["key"] in "BCDE":
+            assert section["answer"] in md  # 화면의 문장을 그대로 쓴다
+    assert not [w for w in BANNED if w in md]
+    assert md.rstrip().endswith("투자 권유가 아닙니다.")

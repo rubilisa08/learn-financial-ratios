@@ -379,7 +379,24 @@ SQLite에 표 두 개를 더한다. 계정·비율·오답 값은 지금처럼 �
 |---|---|
 | `header` | `corp_name`, `corp_code`, `stock_code`, `fs_div`, `fs_div_name`, `bsns_year`, `level`, `years`(오래된 해부터), `latest_year`, `display_unit`, `sources`(보고서별 `report_name`, `rcept_no`, `source_url`, `period_names`, `fetched_at`), `profile`(`market`, `induty_code`, `acc_mt`, `est_dt`, `hm_url`), `history_note`, `restatements`, `balance_failures`, `notice` |
 | `summary[]` | 최근 연도의 매출액·영업이익·당기순이익·영업활동현금흐름: `display`, `readable`, `change` |
-| `core[]` | "처음이라면 이 세 가지부터": 매출액, 영업이익률, 영업활동현금흐름의 `readable`과 `plain` |
+| `core[]` | "처음이라면 이 세 가지부터": 자리마다 값이 있는 첫 후보(매출액→영업이익→당기순이익, 영업이익률→ROE→순이익률, 영업활동현금흐름→FCF)의 `readable`, `plain`, `relation`(관계 한 줄, 없으면 null) (C-53) |
+| `header.sector` | `{key: "financial" \| "general", name}`. 금융업 재무제표이면 일부 지표의 `status`가 `not_applicable`("해당 없음(금융업)")이 된다 (C-53) |
+| `steps[]` | 분석 순서 5단계: `title`, `target`(구역 키, 첫 단계는 null), `items[]`(`name`, `value`), `note` (C-54). `summary[]`는 해당 없는 지표를 빼고 ROE로 채운다 |
+| `sections[].cards[].detail` | 지표 상세(C-55): `title`, `fraction`(분자·분모·배수, 나눗셈 산식만), `badge`(2년 이상 같은 방향일 때), `facts[]`, `checks[]`. 카드의 `source`에 `bsns_year`, `fs_div_name`, `fetched_at`, `series[].source`(연도별 보고서), `searched[]`(공시 미제공일 때 찾으려 한 계정) |
+| `sections[].charts[]`, `sections[E].waterfall` | 구역 차트 목록(각 차트에 `see` 한 줄)과 현금 증감 폭포 차트(`steps[]`: `label`, `kind`, `start`, `end`, `readable`. 그릴 수 없으면 `note`) |
+| `sections[A].relations[]`, `header.collection` | 숫자 사이의 관계 문장, 수집 오류 상태(`missing_years`, `report_name`, `note`. 없으면 null) |
+| `timeline` | 공시 타임라인(C-56): `available`, `groups[]`(`year`, `title`, `points[]`, `annual`, `items[]`: `date`, `title`, `kind_name`, `corrected`, `rcept_no`, `url`), `count`, `fetched_at`, `guide` |
+| `sections[E].dividends`, `suggestions[]` | 배당 표(`available`, `rows[]`, `facts[]`, `sources[]`, `note`, C-58), 질문 도우미 추천 질문(C-59) |
+
+**분석 모드 추가 요청 (2026-12-05)**
+
+| 요청 | 보내는 값 | 받는 값 |
+|---|---|---|
+| GET /api/reports/{id}/export?part=table\|facts\|report&format=csv\|md | 없음 | 표 CSV·Markdown(원문 단위 정확한 값), 사실 문장 Markdown, 분석 리포트 Markdown 파일(`part=report`, 내려받기 헤더 포함, C-60). 다른 조합은 400 (C-55) |
+| POST /api/reports/{id}/comparison | `corp_codes`(1~3개) | `pending[]`(받는 중인 회사), `failed[]`, `comparison`(`companies`, `groups[].rows[]`(`cells`, `average`), `facts[]`, `charts[]`, `average_note`, `mixed_note`). 같은 연도·기준의 분석 리포트를 다시 쓰고 없으면 새로 받는다 (C-57) |
+| `sections[].chart` | 구역 차트: `title`, `unit`(`won` \| `percent`), `series[]`(`metric_key`, `kind`), `note`. 값이 한 해도 없는 지표는 빠져서 온다. F 구역은 null |
+| `sections[].notice`, `sections[].not_applicable[]` | 업종 안내 한 줄(없으면 null), 이 회사에 맞지 않아 카드로 만들지 않는 지표의 `name`과 `reason`. 카드에는 `applicable`, `reason`이 있다 |
+| `table.omitted[]`, `dashboard.lines[]` | 요약표에서 뺀 행 이름, 대시보드 추세선에 그릴 지표 |
 | `sections[]` | `key`(A~F), `title`, `question`(구역 질문), `answer`(코드가 만든 한 줄 답), `cards[]`. A에는 `facts`(최근 실적 사실 문장), F에는 `trends`(2년 이상 이어진 증가·감소), `watch`(전년 대비 눈여겨 확인할 변화), `checklist`(함께 확인할 공시 항목) |
 
 `cards[]` 한 장(5요소)

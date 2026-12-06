@@ -38,6 +38,7 @@ TURNED_LOSS = "turned_loss"
 TURNED_PROFIT = "turned_profit"
 LOSS_CONTINUED = "loss_continued"
 CHECK_NEEDED = "check_needed"
+NOT_APPLICABLE = "not_applicable"  # 이 업종의 재무제표 구조에는 맞지 않는 지표(C-53)
 
 STATUS_LABELS = {
     OK: None,
@@ -49,6 +50,7 @@ STATUS_LABELS = {
     TURNED_PROFIT: "흑자전환",
     LOSS_CONTINUED: "적자지속",
     CHECK_NEEDED: "확인 필요(합계 불일치)",
+    NOT_APPLICABLE: "해당 없음(금융업)",
 }
 
 BORROWING_KEYS = ("short_term_borrowings", "current_portion_long_term_borrowings", "current_bonds",
@@ -250,6 +252,37 @@ def compute_metric(series: Series, key: str, year: int) -> MetricValue:
 def compute_metrics(series: Series) -> dict[str, dict[int, MetricValue]]:
     """모든 지표 × 시계열의 모든 연도."""
     return {key: {year: compute_metric(series, key, year) for year in series.years} for key in METRIC_KEYS}
+
+
+# --- 업종 구분 (PRD 6-5, C-53) -------------------------------------------------------
+
+FINANCIAL_INDUSTRY_PREFIXES = ("64", "65", "66")  # 한국표준산업분류: 금융업, 보험 및 연금업, 금융·보험 관련 서비스업
+# 금융업 재무제표에 계정이 없어 계산할 수 없을 때 "공시 미제공" 대신 "해당 없음"으로 쓰는 지표와 이유
+FINANCIAL_NA_REASONS = {
+    "revenue": "손익계산서에 '매출액' 항목이 없다",
+    "revenue_growth": "매출액이 없어 계산하지 않는다",
+    "operating_margin": "매출액으로 나누는 지표라 계산하지 않는다",
+    "net_margin": "매출액으로 나누는 지표라 계산하지 않는다",
+    "current_ratio": "재무상태표가 유동·비유동으로 나뉘지 않는다",
+}
+
+
+def is_financial(series: Series, induty_code: str | None) -> bool:
+    """금융업 재무제표인지. 재무상태표에 유동자산·유동부채 구분이 한 해도 없어야 하고,
+    업종코드를 알면 금융·보험업(64~66)이어야 한다. 비금융 지주회사도 64로 시작하는 코드를 쓰므로 코드만으로 정하지 않는다."""
+    no_current = all(series.amount(y, k) is None for y in series.years for k in ("current_assets", "current_liabilities"))
+    if not no_current:
+        return False
+    return not induty_code or str(induty_code).startswith(FINANCIAL_INDUSTRY_PREFIXES)
+
+
+def apply_financial(metrics: dict[str, dict[int, MetricValue]]) -> dict[str, dict[int, MetricValue]]:
+    """금융업: 계정이 없어 "공시 미제공"이 된 지표 가운데 구조상 맞지 않는 것을 "해당 없음"으로 바꾼다. 값이 있는 지표는 그대로 둔다."""
+    for key in FINANCIAL_NA_REASONS:
+        for value in metrics[key].values():
+            if value.status == NOT_DISCLOSED:
+                value.status = NOT_APPLICABLE
+    return metrics
 
 
 # --- 전년 대비 변화 ------------------------------------------------------------------

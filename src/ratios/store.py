@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS company_profiles (
     corp_code TEXT PRIMARY KEY, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS company_dividends (
+    corp_code TEXT NOT NULL, bsns_year TEXT NOT NULL, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL,
+    PRIMARY KEY (corp_code, bsns_year)
+);
+CREATE TABLE IF NOT EXISTS company_disclosures (
+    corp_code TEXT PRIMARY KEY, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     report_id INTEGER NOT NULL REFERENCES reports(id), snapshot_key TEXT NOT NULL,
@@ -222,6 +229,15 @@ class Store:
             row = db.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
         return dict(row) if row else None
 
+    def find_analysis_report(self, corp_code: str, bsns_year: str, fs_div: str) -> dict | None:
+        """회사 비교(F-28)에서 다시 쓸 분석 리포트: 같은 회사·연도·기준의 가장 최근 것(실패한 것은 빼고)."""
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM reports WHERE corp_code = ? AND bsns_year = ? AND fs_div = ? AND mode = 'analysis' "
+                "AND reprt_code = '11011' AND status != 'failed' ORDER BY id DESC LIMIT 1",
+                (corp_code, bsns_year, fs_div)).fetchone()
+        return dict(row) if row else None
+
     def list_reports(self) -> list[dict]:
         with self.connect() as db:
             rows = db.execute(
@@ -276,6 +292,28 @@ class Store:
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO company_profiles (corp_code, data_json, fetched_at) VALUES (?, ?, ?)",
                        (corp_code, json.dumps(data, ensure_ascii=False), now()))
+
+    def save_disclosures(self, corp_code: str, data: dict) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO company_disclosures (corp_code, data_json, fetched_at) VALUES (?, ?, ?)",
+                       (corp_code, json.dumps(data, ensure_ascii=False), now()))
+
+    def get_disclosures(self, corp_code: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT data_json, fetched_at FROM company_disclosures WHERE corp_code = ?",
+                             (corp_code,)).fetchone()
+        return None if row is None else {"data": json.loads(row["data_json"]), "fetched_at": row["fetched_at"]}
+
+    def save_dividends(self, corp_code: str, bsns_year: str, rows: list[dict]) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO company_dividends (corp_code, bsns_year, data_json, fetched_at) "
+                       "VALUES (?, ?, ?, ?)", (corp_code, bsns_year, json.dumps(rows, ensure_ascii=False), now()))
+
+    def get_dividends(self, corp_code: str, bsns_year: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT data_json, fetched_at FROM company_dividends WHERE corp_code = ? AND bsns_year = ?",
+                             (corp_code, bsns_year)).fetchone()
+        return None if row is None else {"rows": json.loads(row["data_json"]), "fetched_at": row["fetched_at"]}
 
     def get_profile(self, corp_code: str) -> dict | None:
         with self.connect() as db:

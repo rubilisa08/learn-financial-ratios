@@ -18,6 +18,8 @@ BASE_URL = "https://opendart.fss.or.kr/api"
 FULL_STATEMENTS_PATH = "/fnlttSinglAcntAll.json"
 CORP_CODE_PATH = "/corpCode.xml"
 COMPANY_PATH = "/company.json"
+LIST_PATH = "/list.json"
+DIVIDEND_PATH = "/alotMatter.json"
 
 # httpx는 INFO 수준에서 요청 주소를 로그로 남긴다. 주소에 인증키가 들어 있으므로 낮춘다.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -165,6 +167,61 @@ class DartClient:
             raise DartError(STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN),
                             str(data.get("message", "")).strip() or "DART 오류", status=status)
         return data
+
+    def fetch_disclosures(self, corp_code: str, bgn_de: str, end_de: str, pblntf_ty: str, max_pages: int = 5) -> list[dict]:
+        """공시검색(list.json, 개발가이드 apiId=2019001). 2026-12-05 실제 응답으로 확인했다(DECISIONS.md C-56).
+        고유번호를 주면 3개월 검색 제한이 없다. 한 번에 최대 100건이라 페이지를 넘겨 받는다. 조회된 공시가 없으면(013) 빈 목록."""
+        if not re.fullmatch(r"\d{8}", corp_code or ""):
+            raise DartError(DartErrorKind.BAD_REQUEST, "회사 고유번호는 숫자 8자리여야 합니다")
+        items: list[dict] = []
+        for page in range(1, max_pages + 1):
+            params = {"corp_code": corp_code, "bgn_de": bgn_de, "end_de": end_de, "pblntf_ty": pblntf_ty,
+                      "page_no": page, "page_count": 100}
+            try:
+                response = self._client.get(LIST_PATH, params={"crtfc_key": self._api_key, **params})
+            except httpx.HTTPError as exc:
+                raise DartError(DartErrorKind.NETWORK, f"DART에 연결하지 못했습니다: {type(exc).__name__}") from None
+            if response.status_code != 200:
+                raise DartError(DartErrorKind.NETWORK, f"DART가 HTTP {response.status_code}로 응답했습니다")
+            try:
+                data = response.json()
+            except ValueError:
+                raise DartError(DartErrorKind.UNKNOWN, "DART 응답이 JSON 형식이 아닙니다") from None
+            status = str(data.get("status", ""))
+            if status == "013":
+                break
+            if status != "000":
+                raise DartError(STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN),
+                                str(data.get("message", "")).strip() or "DART 오류", status=status)
+            items += [{k: i.get(k) for k in ("rcept_dt", "report_nm", "rcept_no", "rm", "flr_nm")} | {"kind": pblntf_ty}
+                      for i in data.get("list") or []]
+            if page >= int(data.get("total_page") or 1):
+                break
+        return items
+
+    def fetch_dividends(self, corp_code: str, bsns_year: str) -> list[dict]:
+        """배당에 관한 사항(alotMatter.json, 개발가이드 apiId=2019005). 사업보고서 한 개에 당기·전기·전전기 세 해가 온다.
+        행 이름(se)은 가이드에 없어 2026-12-05 실제 응답으로 확인했다(DECISIONS.md C-56). 조회된 값이 없으면(013) 빈 목록."""
+        _validate(corp_code, bsns_year, "11011", "CFS")
+        params = {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": "11011"}
+        try:
+            response = self._client.get(DIVIDEND_PATH, params={"crtfc_key": self._api_key, **params})
+        except httpx.HTTPError as exc:
+            raise DartError(DartErrorKind.NETWORK, f"DART에 연결하지 못했습니다: {type(exc).__name__}") from None
+        if response.status_code != 200:
+            raise DartError(DartErrorKind.NETWORK, f"DART가 HTTP {response.status_code}로 응답했습니다")
+        try:
+            data = response.json()
+        except ValueError:
+            raise DartError(DartErrorKind.UNKNOWN, "DART 응답이 JSON 형식이 아닙니다") from None
+        status = str(data.get("status", ""))
+        if status == "013":
+            return []
+        if status != "000":
+            raise DartError(STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN),
+                            str(data.get("message", "")).strip() or "DART 오류", status=status)
+        keys = ("rcept_no", "se", "stock_knd", "thstrm", "frmtrm", "lwfr", "stlm_dt")
+        return [{k: i.get(k) for k in keys} for i in data.get("list") or []]
 
     def fetch_full_statements(
         self, corp_code: str, bsns_year: str, reprt_code: str = "11011", fs_div: str = "CFS"

@@ -81,8 +81,18 @@ def build_context(body: dict) -> dict:
         context["metrics"] = [_analysis_metric(section, card) for section in body["sections"] for card in section["cards"]]
         context["section_answers"] = [{"question": s["question"], "answer": s["answer"]} for s in body["sections"]]
         facts = {s["key"]: s for s in body["sections"]}
-        context["facts"] = {"recent": facts["A"].get("facts", []), "trends": facts["F"].get("trends", []),
-                            "watch": facts["F"].get("watch", []), "checklist": facts["F"].get("checklist", [])}
+        context["facts"] = {"recent": facts["A"].get("facts", []), "relations": facts["A"].get("relations", []),
+                            "trends": facts["F"].get("trends", []), "watch": facts["F"].get("watch", []),
+                            "checklist": facts["F"].get("checklist", [])}
+        context["sector"] = {"name": (header.get("sector") or {}).get("name"),
+                             "notices": [s["notice"] for s in body["sections"] if s.get("notice")],
+                             "not_applicable": [n for s in body["sections"] for n in s.get("not_applicable", [])]}
+        dividends = facts.get("E", {}).get("dividends") or {}
+        if dividends.get("available"):
+            context["dividends"] = {"rows": [{"label": r["label"], "by_year": {str(c["year"]): c["display"] for c in r["cells"]}}
+                                             for r in dividends["rows"]],
+                                    "facts": dividends["facts"], "note": dividends["note"]}
+        context["disclosures"] = _disclosure_context(body.get("timeline") or {})
     else:
         context["periods"] = header.get("periods")
         context["unit"] = {"exact": (header.get("display_unit") or {}).get("name")}
@@ -102,7 +112,29 @@ def _analysis_metric(section: dict, card: dict) -> dict:
         "by_year": [{"year": p["year"], "value": p.get("readable") or p.get("label"), "exact": p.get("display")}
                     for p in card.get("series", [])],
         "source": (card.get("source") or {}).get("accounts"),
+        "facts": (card.get("detail") or {}).get("facts", []),
+        "checks": (card.get("detail") or {}).get("checks", []),
     }
+
+
+DISCLOSURES_PER_YEAR = 8
+
+
+def _disclosure_context(timeline: dict) -> list[dict]:
+    """공시 타임라인을 문맥으로. 연도마다 변동 포인트, 사업보고서, 주요사항보고 제목(최대 8건). 제목은 확인할 곳이지 원인이 아니다."""
+    out = []
+    for g in timeline.get("groups", []):
+        if g.get("year") is None:
+            continue
+        annual = g.get("annual")
+        out.append({
+            "year": g["year"],
+            "changes": [f"{p['name']} {p['text']}" for p in g.get("points", [])],
+            "annual_report": {"title": annual["title"], "rcept_no": annual["rcept_no"]} if annual else None,
+            "major_reports": [{"title": i["title"], "date": i["date"], "rcept_no": i["rcept_no"]}
+                              for i in g.get("items", []) if i.get("kind") == "B"][:DISCLOSURES_PER_YEAR],
+        })
+    return out
 
 
 def _learning_metric(card: dict) -> dict:
@@ -135,7 +167,39 @@ INSTRUCTIONS = """너는 "공시로 배우는 재무제표"의 질문 도우미�
 - 숫자가 왜 변했는지(원인)는 <report>에 없다. 지어내지 않는다. kind를 "not_in_data"로 하고, 숫자 변화만 말한 뒤 사업보고서의 "II. 사업의 내용"이나 "이사의 경영진단 및 분석의견"에서 확인하라고 see_also에 적는다.
 - 다른 회사, 주가, 뉴스, 이 리포트에 없는 연도는 kind를 "out_of_scope"로 하고 그렇다고 말한다.
 - 값이 "아직 풀지 않음"인 지표의 답을 요구하면 값을 말하지 않는다. kind를 "hidden_answer"로 하고 산식과 생각할 방향만 준다.
-- 쉬운 한국어 평서문으로 2~4문장. 사실을 말할 때는 연도를 함께 쓴다."""
+- 쉬운 한국어 평서문으로 2~4문장. 사실을 말할 때는 연도를 함께 쓴다.
+- text는 이 순서로 쓴다: ① 질문과 관련된 숫자 → ② 두 숫자의 관계(예: 영업활동현금흐름이 영업이익보다 얼마 많았다) → ③ 더 확인할 항목(예: "수익성이 달라진 원인을 판단하려면 이자이익, 수수료이익, 대손충당금 등 손익 세부 항목을 확인해야 합니다"). 지표의 checks에 있는 항목을 쓴다.
+- see_also에는 확인할 곳을 적는다. disclosures에 그 해의 사업보고서나 주요사항보고서가 있으면 제목과 접수번호를 그대로 적는다(예: "사업보고서 (2025.12) 접수번호 20260310002820"). 공시 제목은 확인할 곳일 뿐이다. 그 공시가 숫자 변화의 원인이라고 말하지 않는다.
+- <report>의 자료로 답할 수 없으면 kind를 "not_in_data"로 하고 text를 "이 리포트의 자료로는 분석할 수 없습니다."로 시작한다. 그다음 확인할 공시를 안내한다.
+- sector.notices가 있으면(예: 금융업) 그 안내를 따라 읽는다. not_applicable에 있는 지표는 값을 만들지 않는다."""
+
+
+NOT_IN_DATA_LEAD = "이 리포트의 자료로는 분석할 수 없습니다."
+# 분석 모드 추천 질문(PRD 6-10). 리포트에 배당 자료가 있으면 배당 질문을 더한다
+ANALYSIS_SUGGESTIONS = ("최근 5년간 매출과 이익은 어떻게 변했나?", "이익만큼 현금이 들어왔나?", "부채비율은 어떻게 읽어야 하나?")
+DIVIDEND_SUGGESTION = "배당은 당기순이익의 몇 %였나?"
+CHANGE_SUGGESTION = "{year}년 숫자가 크게 변한 이유는 어디서 확인하나?"
+
+
+def suggestions(body: dict) -> list[str]:
+    """분석 리포트의 추천 질문. 숫자가 가장 크게 변한 해가 있으면 그 해의 확인 질문을 더한다."""
+    items = list(ANALYSIS_SUGGESTIONS)
+    sections = {s["key"]: s for s in body.get("sections", [])}
+    if (sections.get("E", {}).get("dividends") or {}).get("available"):
+        items.append(DIVIDEND_SUGGESTION)
+    for group in (body.get("timeline") or {}).get("groups", []):
+        if group.get("year") and any(p.get("direction") == "down" for p in group.get("points", [])):
+            items.append(CHANGE_SUGGESTION.format(year=group["year"]))
+            break
+    return items
+
+
+def finalize_text(answer: dict) -> str:
+    """검사를 통과한 답의 마지막 손질: 자료가 없다는 답은 정해진 첫 문장으로 시작한다."""
+    text = answer["text"].strip()
+    if answer.get("kind") == "not_in_data" and not text.startswith(NOT_IN_DATA_LEAD):
+        text = f"{NOT_IN_DATA_LEAD} {text}"
+    return text
 
 
 def system_blocks(context: dict) -> list[dict]:

@@ -6,6 +6,7 @@ const LEARNING_SUGGESTIONS = ["ROE는 왜 평균 자본총계로 나누나요?",
 function askItem(q) {
   const li = el("li", { class: "ask-item" });
   li.append(el("p", { class: "ask-q", text: q.question }));
+  if (q.kind === "not_in_data") li.append(el("span", { class: "badge ask-kind", text: "자료로 답할 수 없는 질문" }));
   li.append(el("p", { class: "ask-a", text: q.text }));
   if (q.cited && q.cited.length) {
     const chips = el("p", { class: "ask-cited" }, document.createTextNode("근거: "));
@@ -17,7 +18,17 @@ function askItem(q) {
     });
     li.append(chips);
   }
-  if (q.see_also && q.see_also.length) li.append(el("p", { class: "muted", text: `확인할 곳: ${q.see_also.join(", ")}` }));
+  if (q.see_also && q.see_also.length) {
+    // 확인할 곳에 접수번호(14자리)가 있으면 DART 원문으로 바로 간다(PRD 6-10 공시 근거 연결)
+    const more = el("div", { class: "ask-more" }, el("strong", { text: "더 확인할 곳" }));
+    const list = el("ul");
+    for (const s of q.see_also) {
+      const no = (s.match(/\b(\d{14})\b/) || [])[1];
+      list.append(el("li", {}, no ? el("a", { href: `https://dart.fss.or.kr/dsaf001/main.do?rcpNo=${no}`, target: "_blank", rel: "noopener", text: s }) : document.createTextNode(s)));
+    }
+    more.append(list);
+    li.append(more);
+  }
   const badge = q.source === "ai" && q.checked ? "AI가 쓴 문장 · 숫자는 코드가 확인함" : "고정 안내";
   li.append(el("span", { class: "badge", text: q.reused ? `${badge} · 저장된 답` : badge }));
   return li;
@@ -54,7 +65,7 @@ async function renderAsk(data) {
   $("ask-error").hidden = true;
   $("ask-history").replaceChildren();
 
-  const suggestions = data.sections ? data.sections.map((s) => s.question) : LEARNING_SUGGESTIONS;
+  const suggestions = data.suggestions || (data.sections ? data.sections.map((s) => s.question) : LEARNING_SUGGESTIONS);
   $("ask-chips").replaceChildren(...suggestions.map((text) => {
     const chip = el("button", { type: "button", class: "chip", text });
     chip.addEventListener("click", () => sendQuestion(text));
