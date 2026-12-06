@@ -387,7 +387,7 @@ SQLite에 표 두 개를 더한다. 계정·비율·오답 값은 지금처럼 �
 | `sections[A].relations[]`, `header.collection` | 숫자 사이의 관계 문장, 수집 오류 상태(`missing_years`, `report_name`, `note`. 없으면 null) |
 | `timeline` | 공시 타임라인(C-56): `available`, `groups[]`(`year`, `title`, `points[]`, `annual`, `items[]`: `date`, `title`, `kind_name`, `corrected`, `rcept_no`, `url`), `count`, `fetched_at`, `guide` |
 | `sections[E].dividends`, `suggestions[]` | 배당 표(`available`, `rows[]`, `facts[]`, `sources[]`, `note`, `gauge`(최근 연도 배당성향 값과 이름표, C-63), C-58), 질문 도우미 추천 질문(C-59) |
-| `summary[].range`, `summary[].updown`, `table.rows[].yoy[].heat` | 핵심 타일의 5년 범위 위치(`position` 0~100, `low`·`high`와 연도), 전년보다 늘어난·줄어든 해의 수, 요약표 전년 대비 칸의 진하기 0~3 (C-62) |
+| `summary[].range`, `summary[].updown`, `table.rows[].yoy[].heat` | 핵심 타일의 5년 범위 위치(`position` 0~100, `low`·`high`와 연도), 전년보다 늘어난·줄어든 해의 수와 연도별 방향(`updown.years[]`: `year`, `direction` up·down·flat·null, C-64), 요약표 전년 대비 칸의 진하기 0~3 (C-62) |
 
 **분석 모드 추가 요청 (2026-12-05)**
 

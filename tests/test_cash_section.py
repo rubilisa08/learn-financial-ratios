@@ -107,7 +107,15 @@ def test_summary_range_and_updown(samsung):
     # 매출액(원문): 2021 279.6조, 2022 302.2조, 2023 258.9조, 2024 300.9조, 2025 333.6조 → 2025년이 최고, 2023년이 최저
     assert revenue["range"]["position"] == 100 and revenue["range"]["high_year"] == 2025 and revenue["range"]["low_year"] == 2023
     assert revenue["range"]["low"] == values[2023]["readable"] and revenue["range"]["years"] == 5
-    assert revenue["updown"] == {"up": 3, "down": 1}
+    assert revenue["updown"] == {"up": 3, "down": 1, "years": [
+        {"year": 2022, "direction": "up"}, {"year": 2023, "direction": "down"},
+        {"year": 2024, "direction": "up"}, {"year": 2025, "direction": "up"}]}
+    from ratios.analysis_view import up_down
+    from ratios.metrics import compute_metrics
+    from ratios.timeseries import ReportInput, build_series
+    series = build_series([ReportInput(y, "11011", "CFS", "R", items[y]) for y in (2025, 2023)])
+    roe = up_down(compute_metrics(series)["roe"])
+    assert roe["years"][0] == {"year": 2022, "direction": None}  # 2021년 ROE는 산출 불가라 비교하지 않는다
 
 
 def test_yoy_heat_levels(samsung):

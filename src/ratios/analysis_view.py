@@ -896,14 +896,21 @@ def range_position(values: dict[int, MetricValue], year: int) -> dict | None:
 
 
 def up_down(values: dict[int, MetricValue]) -> dict:
-    """전년보다 늘어난 해와 줄어든 해의 수(두 해 모두 값이 있을 때만 센다)."""
+    """전년보다 늘어난 해와 줄어든 해의 수, 그리고 연도마다의 방향(C-64).
+    가장 오래된 해는 전년이 없어 빼고, 두 해 중 하나라도 값이 없으면 방향을 None으로 둔다."""
     up = down = 0
+    years = []
     for y, v in values.items():
         prev = values.get(y - 1)
-        if prev is None or v.status != OK or prev.status != OK or v.value == prev.value:
+        if prev is None:
             continue
-        up, down = (up + 1, down) if v.value > prev.value else (up, down + 1)
-    return {"up": up, "down": down}
+        direction = None
+        if v.status == OK and prev.status == OK:
+            direction = "up" if v.value > prev.value else "down" if v.value < prev.value else "flat"
+            up += direction == "up"
+            down += direction == "down"
+        years.append({"year": y, "direction": direction})
+    return {"up": up, "down": down, "years": years}
 
 
 def _yoy_cell(current, base) -> dict | None:

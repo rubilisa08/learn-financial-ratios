@@ -463,15 +463,22 @@ function scaleFor(values, height, pad) {
 }
 
 /** 막대만 있는 작은 차트(연도 아래 표시). points: [{year, plot, readable, label}] */
-function miniBars(points) {
-  const W = 320, H = 150, bottom = 22;
+function miniBars(points, labels = {}) {
+  const W = 320, H = 170, bottom = 22, top = 20;
   const values = points.filter((p) => p.plot !== null).map((p) => Number(p.plot));
   const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "mini-chart", role: "img", "aria-label": "연도별 막대 차트" });
   if (!values.length) return root;
-  const y = scaleFor(values, H - bottom, 8);
+  const lo = Math.min(0, ...values), hi = Math.max(0, ...values), span = hi - lo || 1;
+  const y = (v) => top + (H - bottom - top - 4) * (1 - (v - lo) / span);
   const slot = W / points.length;
   points.forEach((p, i) => {
     const cx = slot * i + slot / 2;
+    if (p.plot !== null && labels[p.year]) {
+      const v0 = Number(p.plot);
+      const value = svg("text", { x: cx, y: (v0 >= 0 ? y(v0) : y(0)) - 6, class: `bar-label${i === points.length - 1 ? " latest" : ""}`, "text-anchor": "middle" });
+      value.textContent = labels[p.year];
+      root.append(value);
+    }
     const label = svg("text", { x: cx, y: H - 6, class: "tick", "text-anchor": "middle" });
     label.textContent = `${p.year}`;
     root.append(label);
@@ -524,6 +531,49 @@ function sparkline(points, color) {
   return root;
 }
 
+const PART_OF_WHOLE = new Set(["equity_ratio", "operating_margin", "net_margin"]);
+
+/** 막대 위에 쓸 짧은 값: 요약표의 단위(조원·억원)로 반올림한 값. 원문 단위를 고르면 쓰지 않는다. */
+function barLabels(data, key) {
+  const row = data.table.rows.find((r) => r.key === key);
+  const unit = data.table.compact_unit;
+  if (!row || !unit || view.unitMode !== "readable") return {};
+  const short = unit.name.replace("원", "");
+  return Object.fromEntries(row.cells.filter((c) => c.compact).map((c) => [c.year, `${c.compact}${short}`]));
+}
+
+/** 연도와 값이 보이는 작은 추이(점마다 연도, 첫해와 올해에 값). 무엇에서 무엇으로 변했는지 읽히게 한다. */
+function trendMini(points, color) {
+  const W = 260, H = 74, padX = 26, top = 18, bottom = 18;
+  const pts = points.map((p, i) => ({ ...p, i })).filter((p) => p.plot !== null);
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "trend-mini", role: "img",
+    "aria-label": pts.length ? `${pts[0].year}년 ${pts[0].readable}에서 ${pts[pts.length - 1].year}년 ${pts[pts.length - 1].readable}` : "값 없음" });
+  points.forEach((p, i) => {
+    const tx = padX + ((W - padX * 2) * i) / Math.max(1, points.length - 1);
+    const t = svg("text", { x: tx, y: H - 3, class: "tick", "text-anchor": "middle" });
+    t.textContent = `'${String(p.year).slice(2)}`;
+    root.append(t);
+  });
+  if (pts.length < 2) return root;
+  const vals = pts.map((p) => Number(p.plot));
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
+  const x = (i) => padX + ((W - padX * 2) * i) / Math.max(1, points.length - 1);
+  const y = (v) => top + (H - top - bottom) * (1 - (v - lo) / span);
+  root.append(svg("path", { d: smoothPath(pts.map((p) => [x(p.i), y(Number(p.plot))])), fill: "none", stroke: color, "stroke-width": 2.5 }));
+  pts.forEach((p, k) => {
+    const edge = k === 0 || k === pts.length - 1;
+    root.append(svg("circle", { cx: x(p.i), cy: y(Number(p.plot)), r: edge ? 4 : 2.5, fill: k === pts.length - 1 ? color : "var(--card)", stroke: color, "stroke-width": 2 },
+      svgTitle(`${p.year}년: ${p.readable}`)));
+    if (edge) {
+      const label = svg("text", { x: x(p.i), y: y(Number(p.plot)) - 7, class: `trend-label${k === pts.length - 1 ? " latest" : ""}`,
+        "text-anchor": k === 0 ? "start" : "end" });
+      label.textContent = p.readable;
+      root.append(label);
+    }
+  });
+  return root;
+}
+
 function renderDashboard(data) {
   const d = data.dashboard;
   const ni = d.net_income, rev = d.revenue;
@@ -534,7 +584,9 @@ function renderDashboard(data) {
       el("dl", { class: "dash-minmax" },
         el("dt", { text: "최대" }), el("dd", { text: ni.max ? `${ni.max.readable} (${ni.max.year})` : "-" }),
         el("dt", { text: "최소" }), el("dd", { text: ni.min ? `${ni.min.readable} (${ni.min.year})` : "-" }))),
-    miniBars(niCard.series));
+    miniBars(niCard.series, barLabels(data, "net_income")),
+    el("p", { class: "dash-see" }, el("b", { text: "볼 것 " }),
+      document.createTextNode("막대 위 숫자가 그해 당기순이익입니다. 진한 막대가 올해이고, 막대가 높을수록 순이익이 많았던 해입니다.")));
 
   const lines = d.lines.map((k) => { const c = findCard(data, k); return { name: c.name, points: c.series }; });
   const legend = el("ul", { class: "legend" }, ...lines.map((s, i) => {
@@ -552,12 +604,16 @@ function renderDashboard(data) {
     const card = findCard(data, r.metric_key);
     const color = `var(${PALETTE[i % PALETTE.length]})`;
     const last = card.series[card.series.length - 1];
-    const inRange = card.unit === "percent" && last && last.plot !== null && Number(last.plot) >= 0 && Number(last.plot) <= 100;
-    return el("div", { class: "ratio-tile" },
-      el("span", { class: "dash-label", text: r.name }),
-      inRange
-        ? el("div", { class: "ratio-row" }, ring(last.plot, color, r.readable), sparkline(card.series, color))
-        : el("div", {}, el("strong", { text: r.readable ?? r.label }), sparkline(card.series, color)));
+    // 고리는 "전체 가운데 일부"인 비율에만 쓴다(자산 중 자본, 매출 중 이익). ROE·부채비율을 고리로 그리면 100% 중 일부처럼 잘못 읽힌다
+    const partOfWhole = PART_OF_WHOLE.has(r.metric_key) && last && last.plot !== null && Number(last.plot) >= 0 && Number(last.plot) <= 100;
+    const c = card.change || {};
+    const delta = c.points || c.percent;
+    const head = el("div", { class: "ratio-head" }, el("span", { class: "dash-label", text: r.name }),
+      delta ? el("span", { class: `kpi-pill ${c.direction || ""}`, title: "전년 대비", text: `${c.direction ? `${ARROWS[c.direction]} ` : ""}${delta.replace(/^[+-]/, "")}` }) : null);
+    const value = partOfWhole ? ring(last.plot, color, r.readable, 64) : el("strong", { class: "ratio-big", text: r.readable ?? r.label });
+    return el("div", { class: "ratio-tile" }, head,
+      el("div", { class: "ratio-row" }, value, card.plain ? el("p", { class: "ratio-plain", text: card.plain }) : null),
+      trendMini(card.series, color));
   }));
   void panel2; // 매출액·영업이익 칸은 맨 위 핵심 타일, A 구역 차트와 겹쳐 보이지 않는다(C-55)
   return el("div", { class: "dashboard two" }, panel1, panel3);
@@ -1136,31 +1192,29 @@ function renderKpis(data, unitName) {
     tile.append(el("span", { class: "kpi-top" }, el("span", { class: "kpi-label", text: `${s.name.split(" (")[0]} · ${s.year}년` }), pill));
     tile.append(el("strong", { text: s.readable ? amountText(s.readable, s.display, unitName, isWon) : s.label }));
     if (s.range) {
+      // C안(C-64): 회색 줄 위에 녹청 점 하나로 5년 최저~최고 가운데 올해 위치만 보인다
       const bar = el("span", { class: "kpi-bar", role: "img", "aria-label": `최근 ${s.range.years}년 가운데 위치 ${s.range.position}%` });
-      const fill = el("span", { class: "kpi-fill" });
-      fill.style.width = `${Math.max(3, s.range.position)}%`;
-      bar.append(fill);
-      tile.append(bar, el("span", { class: "kpi-range", text: `${s.range.years}년 최저 ${s.range.low_year} · 최고 ${s.range.high_year}` }));
+      const dot = el("span", { class: "kpi-dot" });
+      dot.style.left = `${s.range.position}%`;
+      bar.append(dot);
+      tile.append(bar, el("span", { class: "kpi-range" }, el("span", { text: `최저 ${s.range.low_year}` }), el("span", { text: `최고 ${s.range.high_year}` })));
     }
     box.append(tile);
   });
   return el("div", {}, box, renderUpDown(data));
 }
 
-/** 참고 ②의 비율 막대: 최근 몇 해 동안 전년보다 늘어난 해(빨강)와 줄어든 해(파랑). */
+/** 연도별 증감 칸(C-64): 어느 해에 전년보다 늘고(▲ 빨강) 줄었는지(▼ 파랑). 색은 증감 뜻에만 쓴다. */
 function renderUpDown(data) {
   const row = el("div", { class: "updown" });
   for (const s of data.summary) {
-    const { up, down } = s.updown;
-    if (!up && !down) continue;
-    const total = up + down;
-    const bar = el("span", { class: "ud-bar" }, el("span", { class: "ud-up" }), el("span", { class: "ud-down" }));
-    bar.children[0].style.width = `${(up / total) * 100}%`;
-    bar.children[1].style.width = `${(down / total) * 100}%`;
-    row.append(el("div", { class: "ud-box" },
+    if (!s.updown.years.length) continue;
+    const marks = { up: "▲", down: "▼", flat: "–" };
+    row.append(el("div", { class: "ud-box", "aria-label": `${s.name.split(" (")[0]} 전년 대비: 늘어난 해 ${s.updown.up}, 줄어든 해 ${s.updown.down}` },
       el("strong", { class: "ud-name", text: `${s.name.split(" (")[0]} · 전년 대비` }),
-      bar,
-      el("span", { class: "ud-head" }, el("span", { class: "up", text: `▲ 늘어난 해 ${up}` }), el("span", { class: "down", text: `줄어든 해 ${down} ▼` }))));
+      el("span", { class: "ud-years" }, ...s.updown.years.map((y) => el("span", {
+        class: `ud-year ${y.direction || "none"}`, title: `${y.year}년: ${y.direction === "up" ? "늘었다" : y.direction === "down" ? "줄었다" : y.direction === "flat" ? "같았다" : "비교할 수 없다"}`,
+        text: `${String(y.year).slice(2)} ${y.direction ? marks[y.direction] : "·"}` })))));
   }
   return row;
 }

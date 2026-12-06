@@ -608,3 +608,34 @@ table.fin tbody tr.row-yoy td { font-weight: 600; }
 table.cmp-table.by-company thead tr:first-child th { background: var(--note-bg); color: var(--accent); font-size: .85rem; text-align: center; }
 table.cmp-table.by-company th.cmp-company { white-space: nowrap; }
 table.cmp-table.by-company tr.cmp-avg-row td, table.cmp-table.by-company tr.cmp-avg-row th { color: var(--muted); background: var(--bg); }
+/* 타일 안 칸이 내용 길이만큼 넓어져 알약·막대가 카드 밖으로 나가던 문제 */
+.kpi { grid-template-columns: minmax(0, 1fr); }
+.kpi-pill { flex: none; }
+
+/* --- 핵심 타일 C안 (C-64): 타일은 무채색, 위치는 점 하나, 아래는 연도별 증감 칸 --- */
+.kpi { border-top: 1px solid var(--line); }
+.kpi-bar { position: relative; overflow: visible; height: 6px; margin: 4px 5px 0; background: var(--line); }
+.kpi-dot { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: var(--accent);
+  border: 2px solid var(--card); transform: translate(-50%, -50%); box-shadow: 0 0 0 1px var(--accent); }
+.kpi-range { display: flex; justify-content: space-between; }
+.ud-years { display: flex; gap: 4px; }
+.ud-year { flex: 1; text-align: center; font-size: .78rem; font-weight: 700; padding: 2px 0; border-radius: 6px; white-space: nowrap; }
+.ud-year.up { background: var(--up-bg); color: var(--up); }
+.ud-year.down { background: var(--down-bg); color: var(--down); }
+.ud-year.flat, .ud-year.none { background: var(--bg); color: var(--muted); }
+
+/* --- 대시보드 읽기 쉽게 (C-65) --- */
+.mini-chart .bar-label { fill: var(--muted); font-size: 12px; font-weight: 700; }
+.mini-chart .bar-label.latest { fill: var(--accent); font-size: 13px; }
+.dash-see { margin: 0; font-size: .85rem; color: var(--muted); }
+.dash-see b { color: var(--accent); }
+.dash-panel.ratios { gap: 0; padding: 4px; }
+.ratio-tile { padding: 10px 12px; gap: 4px; }
+.ratio-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.ratio-tile .ratio-row { display: flex; align-items: center; gap: 10px; min-height: 64px; }
+.ratio-big { font-size: 1.45rem; font-weight: 800; letter-spacing: -.5px; flex: none; font-variant-numeric: tabular-nums; }
+.ratio-plain { margin: 0; font-size: .82rem; color: var(--muted); line-height: 1.4; }
+.trend-mini { width: 100%; height: auto; display: block; overflow: visible; }
+.trend-mini .tick { fill: var(--muted); font-size: 10px; }
+.trend-mini .trend-label { fill: var(--muted); font-size: 11px; font-weight: 700; }
+.trend-mini .trend-label.latest { fill: var(--ink); }
