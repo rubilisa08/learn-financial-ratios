@@ -4,7 +4,8 @@
 const glossary = { data: null, loading: null, byName: new Map(), pattern: null };
 const CHO = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
 // 용어 표시를 하지 않는 곳: 누를 수 있는 것, 차트, 이미 용어 단추가 있는 카드 제목, 큰 숫자
-const SKIP = "a, button, input, textarea, select, svg, script, style, .gterm, .terms, .term-wrap, .metric > h3, .detail-value, .kpi strong, .hero h1, .gpop, .gdrawer";
+const SKIP = "a, button, input, textarea, select, svg, script, style, .gterm, .terms, .term-wrap, .metric > h3, .detail-value, .kpi strong, .hero h1, .rpt-title, .gpop, .gdrawer";
+const SCOPE = ".rpt-head, .analysis-section, .table-wrap";
 const BLOCK = "p, li, td, th, dd, dt, figcaption, h2, h3, h4, .kpi-label, .step-items, .tl-title, .tl-point";
 
 function choseongOf(text) {
@@ -45,7 +46,8 @@ async function linkTerms(root) {
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
-    const block = node.parentElement.closest(BLOCK) || node.parentElement;
+    // 같은 용어는 구역(보고서 머리, 분석 구역)마다 처음 한 번만 표시한다(C-71). 밑줄이 많으면 글이 어수선해진다
+    const block = node.parentElement.closest(SCOPE) || node.parentElement.closest(BLOCK) || node.parentElement;
     const used = seen.get(block) || new Set();
     seen.set(block, used);
     const text = node.nodeValue;
@@ -105,6 +107,10 @@ function termBody(term, { inDrawer = false } = {}) {
     box.append(el("p", { class: "g-value" }, el("strong", { text: value.text }), document.createTextNode(" "), go));
   }
   if (term.caution) box.append(el("p", { class: "g-caution", text: `읽을 때 주의: ${term.caution}` }));
+  if (term.source) {
+    box.append(el("p", { class: "g-source" }, document.createTextNode("뜻을 대조한 출처: "),
+      el("a", { href: term.source.url, target: "_blank", rel: "noopener", text: `${term.source.name} '${term.source.entry}'` })));
+  }
   if (!term.reviewed) box.append(el("p", { class: "g-draft", text: "초안 · 검토 전 정의" }));
   if (!inDrawer) {
     const open = el("button", { type: "button", class: "g-link", text: "용어 사전에서 보기" });

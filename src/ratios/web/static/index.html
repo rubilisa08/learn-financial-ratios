@@ -4,12 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>공시로 배우는 재무제표</title>
-<script>document.documentElement.dataset.theme = (function () { try { return localStorage.getItem("ratios.theme") || "light"; } catch (e) { return "light"; } })();</script>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="top">
-  <a href="#" class="brand" data-go="list">공시로 배우는 재무제표</a>
+  <span class="top-left"><a href="#" class="brand" data-go="list">공시로 배우는 재무제표</a>
+  <span class="top-back" id="top-back" hidden><button type="button" id="go-back" class="top-nav-btn">← 이전</button>
+  <button type="button" class="top-nav-btn" data-go="list">목록</button></span></span>
   <span class="top-right"><button type="button" id="theme-toggle" class="theme-btn" aria-pressed="false">다크 모드</button>
   <button type="button" id="open-glossary" class="top-btn">용어 사전</button>
   <span class="notice">학습용이며 투자 판단 자료가 아님</span></span>

@@ -20,6 +20,7 @@ CORP_CODE_PATH = "/corpCode.xml"
 COMPANY_PATH = "/company.json"
 LIST_PATH = "/list.json"
 DIVIDEND_PATH = "/alotMatter.json"
+SHARES_PATH = "/stockTotqySttus.json"
 
 # httpx는 INFO 수준에서 요청 주소를 로그로 남긴다. 주소에 인증키가 들어 있으므로 낮춘다.
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -221,6 +222,30 @@ class DartClient:
             raise DartError(STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN),
                             str(data.get("message", "")).strip() or "DART 오류", status=status)
         keys = ("rcept_no", "se", "stock_knd", "thstrm", "frmtrm", "lwfr", "stlm_dt")
+        return [{k: i.get(k) for k in keys} for i in data.get("list") or []]
+
+    def fetch_share_counts(self, corp_code: str, bsns_year: str) -> list[dict]:
+        """주식의 총수 현황(stockTotqySttus.json). 2026-12-06 실제 응답으로 확인(C-67): 행 se = 보통주·우선주·합계·비고,
+        istc_totqy 발행주식 총수, tesstk_co 자기주식 수, distb_stock_co 유통주식 수. 조회된 값이 없으면(013) 빈 목록."""
+        _validate(corp_code, bsns_year, "11011", "CFS")
+        params = {"corp_code": corp_code, "bsns_year": bsns_year, "reprt_code": "11011"}
+        try:
+            response = self._client.get(SHARES_PATH, params={"crtfc_key": self._api_key, **params})
+        except httpx.HTTPError as exc:
+            raise DartError(DartErrorKind.NETWORK, f"DART에 연결하지 못했습니다: {type(exc).__name__}") from None
+        if response.status_code != 200:
+            raise DartError(DartErrorKind.NETWORK, f"DART가 HTTP {response.status_code}로 응답했습니다")
+        try:
+            data = response.json()
+        except ValueError:
+            raise DartError(DartErrorKind.UNKNOWN, "DART 응답이 JSON 형식이 아닙니다") from None
+        status = str(data.get("status", ""))
+        if status == "013":
+            return []
+        if status != "000":
+            raise DartError(STATUS_TO_KIND.get(status, DartErrorKind.UNKNOWN),
+                            str(data.get("message", "")).strip() or "DART 오류", status=status)
+        keys = ("rcept_no", "se", "istc_totqy", "tesstk_co", "distb_stock_co", "stlm_dt")
         return [{k: i.get(k) for k in keys} for i in data.get("list") or []]
 
     def fetch_full_statements(

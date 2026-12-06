@@ -5,9 +5,16 @@ const $ = (id) => document.getElementById(id);
 const VIEWS = ["list", "search", "options", "report"];
 const state = { company: null, reportId: null, runId: null, pollTimer: null };
 
-function show(view) {
+// 화면을 바꿀 때마다 방문 기록을 남겨 브라우저 뒤로가기로 이전 화면에 돌아갈 수 있게 한다(C-69).
+// fromHistory: 뒤로가기·앞으로가기로 온 이동이라 기록을 새로 남기지 않는다.
+function show(view, { fromHistory = false } = {}) {
   for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
-  if (view !== "report" && location.search) history.replaceState(null, "", "/");
+  $("top-back").hidden = view === "list";
+  if (!fromHistory && view !== "report") {
+    const url = "/";
+    if (history.state && history.state.view === view) history.replaceState({ ...history.state, view }, "", url);
+    else history.pushState({ view, depth: depth() + 1 }, "", url);
+  }
   if (view === "list") loadReports();
   if (view === "search") { $("search-input").focus(); loadExamples(); }
   if (view !== "report") stopPolling();
@@ -262,10 +269,16 @@ function stopPolling() {
   state.pollTimer = null;
 }
 
-async function openReport(reportId) {
+async function openReport(reportId, { fromHistory = false, replace = false } = {}) {
   state.reportId = reportId;
-  history.replaceState(null, "", `/?report=${reportId}`); // 주소를 복사해 다시 열 수 있게 한다(F-33)
-  show("report");
+  // 주소를 복사해 다시 열 수 있게 하고(F-33), 방문 기록에도 남긴다(C-69)
+  if (!fromHistory) {
+    const url = `/?report=${reportId}`;
+    if (replace || (history.state && history.state.view === "report" && history.state.reportId === reportId)) {
+      history.replaceState({ view: "report", reportId, depth: depth() }, "", url);
+    } else history.pushState({ view: "report", reportId, depth: depth() + 1 }, "", url);
+  }
+  show("report", { fromHistory: true });
   $("report-body").hidden = true;
   $("analysis-body").hidden = true;
   $("report-error").hidden = true;
@@ -395,5 +408,27 @@ function applyTheme(theme) {
 applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
 $("theme-toggle").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
 
+/** 이 사이트 안에서 몇 단계 들어왔는지. 0이면 더 돌아갈 화면이 없다(뒤로가기를 누르면 사이트를 떠난다). */
+function depth() {
+  return (history.state && history.state.depth) || 0;
+}
+
+window.addEventListener("popstate", (e) => {
+  const s = e.state;
+  if (s && s.view === "report" && s.reportId) openReport(s.reportId, { fromHistory: true });
+  else if (s && s.view && s.view !== "report" && (s.view !== "options" || state.company)) show(s.view, { fromHistory: true });
+  else show("list", { fromHistory: true });
+});
+// "← 이전": 이 사이트 안에서 온 기록이 있으면 그 화면으로, 없으면 목록으로
+$("go-back").addEventListener("click", () => {
+  if (depth() > 0) history.back(); else show("list");
+});
+
 const linked = Number(new URLSearchParams(location.search).get("report"));
-if (linked > 0) openReport(linked); else show("list");
+if (linked > 0) {
+  history.replaceState({ view: "list", depth: 0 }, "", "/"); // 주소로 바로 열어도 뒤로가기가 목록으로 가게 목록 기록을 먼저 둔다
+  openReport(linked);
+} else {
+  history.replaceState({ view: "list", depth: 0 }, "", "/");
+  show("list", { fromHistory: true });
+}

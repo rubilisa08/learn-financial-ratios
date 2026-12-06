@@ -138,6 +138,8 @@ ANALYSIS_ACCOUNT_SPECS: tuple[AccountSpec, ...] = (
                 ("ifrs-full_PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",), ("유형자산의취득",)),
     AccountSpec("capex_intangible", CASH_FLOW,
                 ("ifrs-full_PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",), ("무형자산의취득",)),
+    # 가치평가 연습(C-67): 손익계산서의 기본주당이익(원/주). 2026-12-06 삼성전자·KB금융 응답에서 확인
+    AccountSpec("eps_basic", INCOME_STATEMENTS, ("ifrs-full_BasicEarningsLossPerShare",), ("기본주당이익", "기본주당이익(손실)")),
 )
 
 

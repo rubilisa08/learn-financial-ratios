@@ -462,35 +462,6 @@ function scaleFor(values, height, pad) {
   return (v) => pad + (height - 2 * pad) * (1 - (v - lo) / span);
 }
 
-/** 막대만 있는 작은 차트(연도 아래 표시). points: [{year, plot, readable, label}] */
-function miniBars(points, labels = {}) {
-  const W = 320, H = 170, bottom = 22, top = 20;
-  const values = points.filter((p) => p.plot !== null).map((p) => Number(p.plot));
-  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "mini-chart", role: "img", "aria-label": "연도별 막대 차트" });
-  if (!values.length) return root;
-  const lo = Math.min(0, ...values), hi = Math.max(0, ...values), span = hi - lo || 1;
-  const y = (v) => top + (H - bottom - top - 4) * (1 - (v - lo) / span);
-  const slot = W / points.length;
-  points.forEach((p, i) => {
-    const cx = slot * i + slot / 2;
-    if (p.plot !== null && labels[p.year]) {
-      const v0 = Number(p.plot);
-      const value = svg("text", { x: cx, y: (v0 >= 0 ? y(v0) : y(0)) - 6, class: `bar-label${i === points.length - 1 ? " latest" : ""}`, "text-anchor": "middle" });
-      value.textContent = labels[p.year];
-      root.append(value);
-    }
-    const label = svg("text", { x: cx, y: H - 6, class: "tick", "text-anchor": "middle" });
-    label.textContent = `${p.year}`;
-    root.append(label);
-    if (p.plot === null) return;
-    const v = Number(p.plot);
-    const latest = i === points.length - 1;
-    root.append(svg("rect", { x: cx - 9, width: 18, rx: 9, y: Math.min(y(v), y(0)), height: Math.max(2, Math.abs(y(v) - y(0))),
-      fill: latest ? "var(--c1)" : "var(--c1-soft)" }, svgTitle(`${p.year}년: ${p.readable}`)));
-  });
-  return root;
-}
-
 /** 선 여러 개의 작은 차트. 첫 선 아래를 옅게 칠한다. */
 function miniLines(seriesList) {
   const W = 320, H = 150, bottom = 22;
@@ -531,93 +502,6 @@ function sparkline(points, color) {
   return root;
 }
 
-const PART_OF_WHOLE = new Set(["equity_ratio", "operating_margin", "net_margin"]);
-
-/** 막대 위에 쓸 짧은 값: 요약표의 단위(조원·억원)로 반올림한 값. 원문 단위를 고르면 쓰지 않는다. */
-function barLabels(data, key) {
-  const row = data.table.rows.find((r) => r.key === key);
-  const unit = data.table.compact_unit;
-  if (!row || !unit || view.unitMode !== "readable") return {};
-  const short = unit.name.replace("원", "");
-  return Object.fromEntries(row.cells.filter((c) => c.compact).map((c) => [c.year, `${c.compact}${short}`]));
-}
-
-/** 연도와 값이 보이는 작은 추이(점마다 연도, 첫해와 올해에 값). 무엇에서 무엇으로 변했는지 읽히게 한다. */
-function trendMini(points, color) {
-  const W = 260, H = 74, padX = 26, top = 18, bottom = 18;
-  const pts = points.map((p, i) => ({ ...p, i })).filter((p) => p.plot !== null);
-  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "trend-mini", role: "img",
-    "aria-label": pts.length ? `${pts[0].year}년 ${pts[0].readable}에서 ${pts[pts.length - 1].year}년 ${pts[pts.length - 1].readable}` : "값 없음" });
-  points.forEach((p, i) => {
-    const tx = padX + ((W - padX * 2) * i) / Math.max(1, points.length - 1);
-    const t = svg("text", { x: tx, y: H - 3, class: "tick", "text-anchor": "middle" });
-    t.textContent = `'${String(p.year).slice(2)}`;
-    root.append(t);
-  });
-  if (pts.length < 2) return root;
-  const vals = pts.map((p) => Number(p.plot));
-  const lo = Math.min(...vals), hi = Math.max(...vals), span = hi - lo || 1;
-  const x = (i) => padX + ((W - padX * 2) * i) / Math.max(1, points.length - 1);
-  const y = (v) => top + (H - top - bottom) * (1 - (v - lo) / span);
-  root.append(svg("path", { d: smoothPath(pts.map((p) => [x(p.i), y(Number(p.plot))])), fill: "none", stroke: color, "stroke-width": 2.5 }));
-  pts.forEach((p, k) => {
-    const edge = k === 0 || k === pts.length - 1;
-    root.append(svg("circle", { cx: x(p.i), cy: y(Number(p.plot)), r: edge ? 4 : 2.5, fill: k === pts.length - 1 ? color : "var(--card)", stroke: color, "stroke-width": 2 },
-      svgTitle(`${p.year}년: ${p.readable}`)));
-    if (edge) {
-      const label = svg("text", { x: x(p.i), y: y(Number(p.plot)) - 7, class: `trend-label${k === pts.length - 1 ? " latest" : ""}`,
-        "text-anchor": k === 0 ? "start" : "end" });
-      label.textContent = p.readable;
-      root.append(label);
-    }
-  });
-  return root;
-}
-
-function renderDashboard(data) {
-  const d = data.dashboard;
-  const ni = d.net_income, rev = d.revenue;
-  const niCard = findCard(data, "net_income");
-  const panel1 = el("div", { class: "dash-panel tint-blue" },
-    el("div", { class: "dash-head" },
-      el("div", {}, el("span", { class: "dash-label", text: `${ni.name} · ${data.header.latest_year}년` }), el("strong", { class: "dash-big", text: ni.readable ?? ni.label })),
-      el("dl", { class: "dash-minmax" },
-        el("dt", { text: "최대" }), el("dd", { text: ni.max ? `${ni.max.readable} (${ni.max.year})` : "-" }),
-        el("dt", { text: "최소" }), el("dd", { text: ni.min ? `${ni.min.readable} (${ni.min.year})` : "-" }))),
-    miniBars(niCard.series, barLabels(data, "net_income")),
-    el("p", { class: "dash-see" }, el("b", { text: "볼 것 " }),
-      document.createTextNode("막대 위 숫자가 그해 당기순이익입니다. 진한 막대가 올해이고, 막대가 높을수록 순이익이 많았던 해입니다.")));
-
-  const lines = d.lines.map((k) => { const c = findCard(data, k); return { name: c.name, points: c.series }; });
-  const legend = el("ul", { class: "legend" }, ...lines.map((s, i) => {
-    const li = el("li", {}, el("span", { class: "swatch line" }), document.createTextNode(s.name));
-    li.firstChild.style.background = `var(${PALETTE[i]})`;
-    return li;
-  }));
-  const panel2 = el("div", { class: "dash-panel tint-red" },
-    el("div", { class: "dash-head" },
-      el("div", {}, el("span", { class: "dash-label", text: `${rev.name} · ${data.header.latest_year}년` }), el("strong", { class: "dash-big", text: rev.readable ?? rev.label })),
-      el("dl", { class: "dash-others" }, ...rev.others.flatMap((o) => [el("dt", { text: o.name }), el("dd", { text: o.readable ?? o.label })]))),
-    legend, miniLines(lines));
-
-  const panel3 = el("div", { class: "dash-panel ratios" }, ...d.ratios.map((r, i) => {
-    const card = findCard(data, r.metric_key);
-    const color = `var(${PALETTE[i % PALETTE.length]})`;
-    const last = card.series[card.series.length - 1];
-    // 고리는 "전체 가운데 일부"인 비율에만 쓴다(자산 중 자본, 매출 중 이익). ROE·부채비율을 고리로 그리면 100% 중 일부처럼 잘못 읽힌다
-    const partOfWhole = PART_OF_WHOLE.has(r.metric_key) && last && last.plot !== null && Number(last.plot) >= 0 && Number(last.plot) <= 100;
-    const c = card.change || {};
-    const delta = c.points || c.percent;
-    const head = el("div", { class: "ratio-head" }, el("span", { class: "dash-label", text: r.name }),
-      delta ? el("span", { class: `kpi-pill ${c.direction || ""}`, title: "전년 대비", text: `${c.direction ? `${ARROWS[c.direction]} ` : ""}${delta.replace(/^[+-]/, "")}` }) : null);
-    const value = partOfWhole ? ring(last.plot, color, r.readable, 64) : el("strong", { class: "ratio-big", text: r.readable ?? r.label });
-    return el("div", { class: "ratio-tile" }, head,
-      el("div", { class: "ratio-row" }, value, card.plain ? el("p", { class: "ratio-plain", text: card.plain }) : null),
-      trendMini(card.series, color));
-  }));
-  void panel2; // 매출액·영업이익 칸은 맨 위 핵심 타일, A 구역 차트와 겹쳐 보이지 않는다(C-55)
-  return el("div", { class: "dashboard two" }, panel1, panel3);
-}
 
 /** 금액 칸: 짧은 값(조원·억원)을 보이고, 누르거나 마우스를 올리면 원문 단위 값을 보인다(C-49). */
 function amountCell(c, compact, unit, cls) {
@@ -758,40 +642,85 @@ function renderAnalysis(data) {
   const scrollY = window.scrollY;
   root.replaceChildren();
 
-  // 맨 위 띠: 회사, 연결/별도, 숫자 단위 (docs/09 2절)
-  const chips = [h.stock_code, h.sector.name, `${h.years[0]}~${h.latest_year}년 · ${h.years.length}개 연도`, `기준 ${h.latest_year}년 사업보고서`].filter(Boolean);
-  root.append(el("div", { class: "hero" },
-    el("div", { class: "hero-row" }, el("h1", { text: h.corp_name }), ...chips.map((c) => el("span", { class: "hero-chip", text: c }))),
-    el("div", { class: "hero-row" },
-      segmented("재무제표 기준", [["CFS", "연결"], ["OFS", "별도"]], h.fs_div, (div) => switchStatements(h, div)),
-      segmented("숫자 단위", [["readable", "조·억"], ["exact", unitName]], view.unitMode, (mode) => {
-        view.unitMode = mode;
-        saveUnitMode(mode);
-        renderAnalysis(view.data);
-      }),
-      el("span", { class: "hero-hint", text: h.fs_div === "CFS" ? "연결: 모회사와 종속회사를 한 회사처럼 합쳐 봄" : "별도: 이 법인 하나만 봄" })),
-    el("p", { class: "hero-unit", text: view.unitMode === "readable"
-      ? `금액: 조·억 단위로 반올림(카드·차트·문장 공통). 재무 요약표는 ${data.table.compact_unit ? `${data.table.compact_unit.name} 한 단위로 맞춤` : "원문 단위"}. 정확한 값은 원문 단위(${unitName})로 바꾸거나 칸을 눌러 확인.`
-      : `금액: 원문 단위 ${unitName} 그대로(카드·표·차트 공통). ${h.display_unit.note}` })));
-  root.querySelector(".hero .hero-row").append(copyMenu(data),
+  // 화면 틀(C-71, B+C안): 왼쪽 고정 메뉴 + 오른쪽 본문. 맨 위는 보고서처럼 제목·요약·핵심 비율 목록이다
+  const nav = el("nav", { class: "section-nav side", "aria-label": "분석 구역" });
+  const backToList = el("button", { type: "button", class: "nav-back", "data-go": "list", text: "← 목록" });
+  nav.append(backToList, el("strong", { class: "nav-corp", text: h.corp_name }));
+  nav.append(el("a", { href: "#report-top", text: "요약" }));
+  nav.append(el("a", { href: "#financial-table", text: "요약표" }));
+  data.sections.forEach((s) => nav.append(el("a", { href: `#section-${s.key}`, text: s.title })));
+  nav.append(el("a", { href: "#section-macro", text: "거시 환경" }));
+  nav.append(el("a", { href: "#section-valuation", text: "가치평가 연습" }));
+  nav.append(el("a", { href: "#section-compare", text: "회사 비교" }));
+  nav.append(el("a", { href: "#section-timeline", text: "공시 타임라인" }));
+  const dict = el("button", { type: "button", class: "nav-dict", text: "용어 사전" });
+  dict.addEventListener("click", () => openDrawer());
+  nav.append(dict);
+  const main = el("div", { class: "rpt-main" });
+  root.append(el("div", { class: "rpt-layout" }, nav, main));
+
+  // B: 보고서 머리(제목, 기준, 보기 설정)
+  const head = el("header", { class: "rpt-head", id: "report-top" });
+  const actions = el("div", { class: "rpt-actions" }, copyMenu(data),
     el("a", { class: "hero-btn", href: `/api/reports/${data.report_id ?? state.reportId}/export?part=report&format=md`,
       download: `${h.corp_name}_${h.latest_year}_${h.fs_div_name}_분석리포트.md`, text: "리포트 파일 받기" }));
-  root.append(renderKpis(data, unitName));
+  head.append(el("div", { class: "rpt-title-row" },
+    el("h1", { class: "rpt-title", text: `${h.corp_name} ${h.latest_year} 재무 읽기` }), actions));
+  const basis = h.sources[0];
+  head.append(el("p", { class: "rpt-meta", text: [h.stock_code, h.sector.name, `${h.years[0]}~${h.latest_year}년 ${h.years.length}개 연도`,
+    basis ? `${basis.report_name} 기준` : `기준 ${h.latest_year}년 사업보고서`, h.fs_div === "CFS" ? "연결재무제표" : "별도재무제표"].filter(Boolean).join(" · ") }));
+  head.append(el("div", { class: "rpt-controls" },
+    segmented("재무제표 기준", [["CFS", "연결"], ["OFS", "별도"]], h.fs_div, (div) => switchStatements(h, div)),
+    segmented("숫자 단위", [["readable", "조·억"], ["exact", unitName]], view.unitMode, (mode) => {
+      view.unitMode = mode;
+      saveUnitMode(mode);
+      renderAnalysis(view.data);
+    }),
+    el("span", { class: "rpt-hint", text: h.fs_div === "CFS" ? "연결: 모회사와 종속회사를 한 회사처럼 합쳐 봄" : "별도: 이 법인 하나만 봄" })));
 
-  const meta = el("div", { class: "report-head" });
+  // B: 왼쪽은 "한눈에" 문장, 오른쪽은 핵심 비율 목록
+  const glance = el("div", { class: "rpt-glance" }, el("h2", { text: "한눈에" }),
+    el("ul", {}, ...data.core.map((c) => el("li", {},
+      el("a", { href: `#metric-${c.metric_key}`, text: `${c.name} ${c.readable ?? c.label}` }),
+      document.createTextNode([c.plain, c.relation].filter(Boolean).map((t) => ` · ${t}`).join(""))))));
+  const ratioList = el("dl", { class: "rpt-ratios" });
+  for (const r of data.dashboard.ratios) {
+    const c = findCard(data, r.metric_key).change || {};
+    const delta = c.points || c.percent;
+    ratioList.append(el("div", { class: "rpt-ratio" },
+      el("dt", {}, el("a", { href: `#metric-${r.metric_key}`, text: r.name })),
+      el("dd", {}, el("span", { class: "rpt-ratio-val", text: r.readable ?? r.label }),
+        delta ? el("span", { class: `rpt-delta ${c.direction || ""}`, title: "전년 대비", text: `${c.direction ? `${ARROWS[c.direction]} ` : ""}${delta.replace(/^[+-]/, "")}` }) : null)));
+  }
+  head.append(el("div", { class: "rpt-summary" }, glance, el("div", { class: "rpt-side" },
+    el("h2", { text: `핵심 비율 · ${h.latest_year}년` }), ratioList)));
+
+  // 기준과 출처는 머리 맨 아래 작은 글씨로 모은다
+  const foot = el("div", { class: "rpt-foot" });
   if (h.profile) {
     const p = h.profile;
-    const bits = [p.market, h.sector.name, p.induty_code && `업종코드 ${p.induty_code}(한국표준산업분류)`, p.acc_mt && `${Number(p.acc_mt)}월 결산`,
+    const bits = [p.market, p.induty_code && `업종코드 ${p.induty_code}(한국표준산업분류)`, p.acc_mt && `${Number(p.acc_mt)}월 결산`,
       p.est_dt && `설립 ${p.est_dt.slice(0, 4)}.${p.est_dt.slice(4, 6)}.${p.est_dt.slice(6)}`].filter(Boolean);
-    meta.append(el("p", { class: "muted", text: bits.join(" · ") }));
+    if (bits.length) foot.append(el("p", { text: bits.join(" · ") }));
   }
-  const src = el("p", { class: "muted" });
+  const src = el("p");
   src.append(document.createTextNode("출처: "));
   h.sources.forEach((s, i) => {
     if (i) src.append(document.createTextNode(" · "));
     src.append(el("a", { href: s.source_url, target: "_blank", rel: "noopener", text: `${s.report_name}(접수번호 ${s.rcept_no})` }));
   });
-  meta.append(src);
+  foot.append(src);
+  foot.append(el("p", { text: view.unitMode === "readable"
+    ? `금액은 조·억 단위로 반올림했습니다(카드·차트·문장 공통). 재무 요약표는 ${data.table.compact_unit ? `${data.table.compact_unit.name} 한 단위로 맞췄습니다` : "원문 단위입니다"}. 정확한 값은 원문 단위(${unitName})로 바꾸거나 칸을 눌러 확인하세요.`
+    : `금액은 원문 단위 ${unitName} 그대로입니다(카드·표·차트 공통). ${h.display_unit.note}` }));
+  foot.append(el("p", { class: "notice-inline", text: h.notice }));
+  head.append(foot);
+  main.append(head);
+
+  // C: 금액 핵심 카드 네 개(같은 모양, 작은 추이선)
+  main.append(renderKpis(data, unitName));
+
+  const meta = el("div", { class: "report-head" });
   if (h.collection) {
     const banner = el("div", { class: "collect-error", role: "status" },
       el("strong", { text: `${h.collection.label} · ${h.collection.missing_years.join("~")}년` }),
@@ -802,38 +731,15 @@ function renderAnalysis(data) {
     meta.append(banner);
   } else if (h.history_note) meta.append(el("p", { class: "note", text: h.history_note }));
   if (h.balance_failures.length) meta.append(el("p", { class: "note", text: `자산 = 부채 + 자본이 맞지 않는 연도: ${h.balance_failures.join(", ")}. 그 해의 재무상태표 지표는 "확인 필요"로 표시합니다.` }));
-  meta.append(el("p", { class: "notice-inline", text: h.notice }));
-  root.append(meta);
+  if (meta.childNodes.length) main.append(meta);
 
-  root.append(renderSteps(data));
   const watch = (data.sections.find((s) => s.key === "F") || {}).watch || [];
   if (watch.length) {
-    root.append(el("div", { class: "alert-strip", role: "note", "aria-label": "눈여겨 확인할 변화" },
+    main.append(el("div", { class: "alert-strip", role: "note", "aria-label": "눈여겨 확인할 변화" },
       ...watch.slice(0, 2).map((w, i) => el("div", { class: "alert-card warn" }, el("span", { class: "alert-icon", text: "!" }), el("p", { text: w }),
         i === 0 ? el("a", { href: "#section-F", text: watch.length > 2 ? `모두 보기(${watch.length}) →` : "자세히 →" }) : null))));
   }
-  // 대시보드(세 칸)
-  root.append(renderDashboard(data));
-
-  // 처음이라면 이 세 가지부터
-  const core = el("div", { class: "core" });
-  core.append(el("h2", { text: "처음이라면 이 세 가지부터" }));
-  core.append(el("ol", {}, ...data.core.map((c) => el("li", {},
-    el("a", { href: `#metric-${c.metric_key}`, text: `${c.name} ${c.readable ?? c.label}` }),
-    document.createTextNode([c.plain, c.relation].filter(Boolean).map((t) => ` · ${t}`).join(""))))));
-  root.append(core);
-  root.append(renderTable(data));
-
-  const nav = el("nav", { class: "section-nav", "aria-label": "분석 구역" });
-  nav.append(el("strong", { class: "nav-corp", text: h.corp_name }));
-  nav.append(el("a", { href: "#financial-table", text: "요약표" }));
-  data.sections.forEach((s) => nav.append(el("a", { href: `#section-${s.key}`, text: s.title })));
-  nav.append(el("a", { href: "#section-compare", text: "회사 비교" }));
-  nav.append(el("a", { href: "#section-timeline", text: "공시 타임라인" }));
-  const dict = el("button", { type: "button", class: "nav-dict", text: "용어 사전" });
-  dict.addEventListener("click", () => openDrawer());
-  nav.append(dict);
-  root.append(nav);
+  main.append(renderTable(data));
 
   const years = h.years;
   for (const section of data.sections) {
@@ -869,10 +775,12 @@ function renderAnalysis(data) {
       box.append(factList("함께 확인할 공시 항목", section.checklist));
       box.append(el("p", { class: "muted", text: "이 정리는 공시 숫자의 변화만 적은 것이며, 기업이나 주식에 대한 평가나 투자 권유가 아닙니다." }));
     }
-    root.append(panelize(box));
+    main.append(panelize(box));
   }
-  root.append(panelize(renderCompare(data)));
-  root.append(panelize(renderTimeline(data.timeline)));
+  main.append(panelize(renderMacro(data, years)));
+  main.append(panelize(renderValuation(data)));
+  main.append(panelize(renderCompare(data)));
+  main.append(panelize(renderTimeline(data.timeline)));
   root.hidden = false;
   window.scrollTo(0, scrollY);
   watchSections(nav);
@@ -1062,6 +970,82 @@ function renderComparison(cmp) {
   return parts;
 }
 
+// --- 같은 해의 거시 환경 (C-67) ------------------------------------------------------------------
+function renderMacro(data, years) {
+  const m = data.macro;
+  const box = el("section", { class: "analysis-section", id: "section-macro" });
+  box.append(el("p", { class: "section-label", text: "같은 해의 거시 환경" }));
+  box.append(el("h2", { text: "금리와 물가가 움직인 해에 이 회사 숫자는 어땠나?" }));
+  if (!m.available) {
+    box.append(el("p", { class: "note", text: m.note }));
+  } else {
+    if (m.facts.length) box.append(el("p", { class: "answer", text: m.facts.join(" ") }));
+    const series = m.rows.map((r) => ({ name: r.label, kind: "line", points: r.cells.map((c) => ({ year: c.year, plot: c.value, readable: c.display, label: c.display })) }));
+    box.append(chart("기준금리·물가·국고채 금리 (연도별)", years, series, { name: "%", suffix: "%" },
+      "기준금리는 연말 값, 국고채 금리는 연평균, 물가 상승률은 소비자물가지수의 전년 대비입니다. 선이 함께 오르내린 해를 봅니다."));
+    const head = el("tr", {}, el("th", { text: "항목" }), ...years.map((y) => el("th", { text: `${y}` })));
+    const body = el("tbody");
+    body.append(el("tr", { class: "cmp-group" }, el("th", { colspan: String(years.length + 1), text: "거시 환경 (한국은행 ECOS)" })));
+    for (const r of m.rows) body.append(el("tr", {}, el("th", { scope: "row" }, document.createTextNode(r.label), el("small", { class: "muted", text: ` ${r.basis}` })),
+      ...r.cells.map((c) => el("td", { class: c.value === null ? "na-cell" : "", text: c.display }))));
+    body.append(el("tr", { class: "cmp-group" }, el("th", { colspan: String(years.length + 1), text: `같은 해의 ${data.header.corp_name}` })));
+    for (const r of m.company) body.append(el("tr", {}, el("th", { scope: "row", text: r.label }), ...r.cells.map((c) => el("td", { text: c.display }))));
+    box.append(el("div", { class: "table-wrap macro-table" }, el("table", { class: "cmp-table" }, el("thead", {}, head), body)));
+    box.append(el("p", { class: "muted macro-src" }, document.createTextNode(`출처: ${m.source.name} · ${m.source.tables} · 조회일 ${m.source.fetched_at} · `),
+      el("a", { href: m.source.url, target: "_blank", rel: "noopener", text: "ECOS 바로가기 →" })));
+  }
+  box.append(el("div", { class: "alert-card warn" }, el("span", { class: "alert-icon", text: "!" }), el("p", { text: m.guide })));
+  const links = el("table", { class: "cmp-table macro-links" });
+  links.append(el("thead", {}, el("tr", {}, el("th", { text: "거시 변화" }), el("th", { text: "회사 재무제표에서 볼 곳" }), el("th", { text: "가치평가에서 볼 곳" }))));
+  links.append(el("tbody", {}, ...m.links.map((l) => el("tr", {}, el("th", { scope: "row", text: l.change }), el("td", { text: l.company }), el("td", { text: l.valuation })))));
+  box.append(el("h3", { class: "macro-h3", text: "연결 관계 읽는 법" }), el("div", { class: "table-wrap" }, links));
+  return box;
+}
+
+// --- 가치평가 계산 연습 (C-67): 주가는 사용자가 넣는다. 계산은 서버가 하고, 판정하지 않는다 -----------------------
+function renderValuation(data) {
+  const v = data.valuation;
+  const box = el("section", { class: "analysis-section", id: "section-valuation" });
+  box.append(el("p", { class: "section-label", text: "가치평가 계산 연습" }));
+  box.append(el("h2", { text: "주가를 넣으면 PER·PBR이 어떻게 계산되나?" }));
+  if (!v.available) { box.append(el("p", { class: "note", text: v.note })); return box; }
+  const base = el("div", { class: "val-base" });
+  const tile = (label, item, extra) => el("div", { class: "val-tile" }, el("span", { class: "dash-label", text: label }),
+    el("strong", { text: item ? item.display : "자료 없음" }), extra ? el("span", { class: "muted val-sub", text: extra }) : null);
+  base.append(tile(`주당이익(EPS) · ${v.year}년`, v.eps, v.eps ? `공시 값 · 손익계산서 '${v.eps.account}'` : "공시에서 찾지 못함"));
+  base.append(tile(`주당순자산(BPS) · ${v.year}년 말`, v.bps, v.bps ? `${v.bps.formula} = ${v.bps.substitution}` : "계산할 자료 없음"));
+  base.append(tile("유통주식 수", v.shares, v.shares ? v.shares.basis : "주식 수 공시를 받지 못함"));
+  box.append(base);
+  const input = el("input", { type: "text", inputmode: "numeric", class: "val-input", placeholder: "주가(원)를 넣으세요. 예: 70000", "aria-label": "주가(원)" });
+  const go = el("button", { type: "button", class: "primary", text: "계산하기" });
+  const result = el("div", { class: "val-result" });
+  const run = async () => {
+    const price = input.value.replace(/[^0-9]/g, "");
+    if (!price) { result.replaceChildren(el("p", { class: "note", text: "주가를 숫자로 넣어 주세요." })); return; }
+    try {
+      const r = await api(`/api/reports/${data.report_id ?? state.reportId}/valuation?price=${price}`);
+      result.replaceChildren(
+        el("div", { class: "val-items" }, ...r.items.map((it) => el("div", { class: "val-item" },
+          el("span", { class: "dash-label", text: it.name }), el("strong", { text: it.display }),
+          it.formula ? el("p", { class: "val-formula", text: `${it.formula} = ${it.substitution}` }) : el("p", { class: "muted", text: it.label }),
+          it.reading ? el("p", { class: "muted val-reading", text: it.reading }) : null))),
+        r.macro_fact ? el("p", { class: "chart-fact", text: r.macro_fact }) : null);  // 주의 문구는 아래에 한 번만 둔다
+    } catch (error) {
+      result.replaceChildren(el("p", { class: "note", text: error.message || "계산하지 못했습니다." }));
+    }
+  };
+  go.addEventListener("click", run);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } });
+  box.append(el("div", { class: "val-form" }, input, go), result);
+  box.append(el("p", { class: "muted val-note", text: v.notice }));
+  if (v.source && v.source.url) {
+    box.append(el("p", { class: "muted val-note" }, document.createTextNode("EPS·자본 출처: "),
+      el("a", { href: v.source.url, target: "_blank", rel: "noopener", text: `${v.source.report_name}(접수번호 ${v.source.rcept_no})` }),
+      document.createTextNode(v.shares ? ` · 주식 수: DART 주식의 총수 현황(접수번호 ${v.shares.rcept_no})` : "")));
+  }
+  return box;
+}
+
 const TL_SHOWN = 5;
 
 function renderTimeline(tl) {
@@ -1191,47 +1175,15 @@ function renderKpis(data, unitName) {
       : null;
     tile.append(el("span", { class: "kpi-top" }, el("span", { class: "kpi-label", text: `${s.name.split(" (")[0]} · ${s.year}년` }), pill));
     tile.append(el("strong", { text: s.readable ? amountText(s.readable, s.display, unitName, isWon) : s.label }));
-    if (s.range) {
-      // C안(C-64): 회색 줄 위에 녹청 점 하나로 5년 최저~최고 가운데 올해 위치만 보인다
-      const bar = el("span", { class: "kpi-bar", role: "img", "aria-label": `최근 ${s.range.years}년 가운데 위치 ${s.range.position}%` });
-      const dot = el("span", { class: "kpi-dot" });
-      dot.style.left = `${s.range.position}%`;
-      bar.append(dot);
-      tile.append(bar, el("span", { class: "kpi-range" }, el("span", { text: `최저 ${s.range.low_year}` }), el("span", { text: `최고 ${s.range.high_year}` })));
-    }
+    // B+C안(C-71): 카드 아래는 작은 추이선 하나와 최저·최고 연도만 둔다. 연도별 증감 칸은 요약표의 전년 대비 줄에 있다
+    const series = findCard(data, s.metric_key).series || [];
+    const foot = el("span", { class: "kpi-foot" });
+    if (s.range) foot.append(el("span", { class: "kpi-range", title: `최근 ${s.range.years}년 가운데 최저 ${s.range.low_year}년, 최고 ${s.range.high_year}년`, text: `최저 '${String(s.range.low_year).slice(2)} · 최고 '${String(s.range.high_year).slice(2)}` }));
+    foot.append(sparkline(series, "var(--accent)"));
+    tile.append(foot);
     box.append(tile);
   });
-  return el("div", {}, box, renderUpDown(data));
-}
-
-/** 연도별 증감 칸(C-64): 어느 해에 전년보다 늘고(▲ 빨강) 줄었는지(▼ 파랑). 색은 증감 뜻에만 쓴다. */
-function renderUpDown(data) {
-  const row = el("div", { class: "updown" });
-  for (const s of data.summary) {
-    if (!s.updown.years.length) continue;
-    const marks = { up: "▲", down: "▼", flat: "–" };
-    row.append(el("div", { class: "ud-box", "aria-label": `${s.name.split(" (")[0]} 전년 대비: 늘어난 해 ${s.updown.up}, 줄어든 해 ${s.updown.down}` },
-      el("strong", { class: "ud-name", text: `${s.name.split(" (")[0]} · 전년 대비` }),
-      el("span", { class: "ud-years" }, ...s.updown.years.map((y) => el("span", {
-        class: `ud-year ${y.direction || "none"}`, title: `${y.year}년: ${y.direction === "up" ? "늘었다" : y.direction === "down" ? "줄었다" : y.direction === "flat" ? "같았다" : "비교할 수 없다"}`,
-        text: `${String(y.year).slice(2)} ${y.direction ? marks[y.direction] : "·"}` })))));
-  }
-  return row;
-}
-
-/** 분석 순서 안내: 단계를 누르면 그 구역으로 간다. */
-function renderSteps(data) {
-  const list = el("ol", { class: "steps", "aria-label": "분석 순서" });
-  data.steps.forEach((s, i) => {
-    const body = [el("span", { class: "step-no", text: `${i + 1}` }), el("strong", { text: s.title })];
-    if (s.note) body.push(el("span", { class: "step-items", text: s.note }));
-    s.items.forEach((it) => body.push(el("span", { class: "step-items" }, document.createTextNode(`${it.name} `), el("b", { text: it.value }))));
-    const src = data.header.sources[0];
-    const href = s.target ? `#section-${s.target}` : src && src.source_url;
-    const link = href ? el("a", { href, ...(s.target ? {} : { target: "_blank", rel: "noopener" }) }, ...body) : el("div", {}, ...body);
-    list.append(el("li", {}, link));
-  });
-  return list;
+  return box;
 }
 
 /** 화면을 내리면 지금 보는 구역을 바로가기에 표시한다. */

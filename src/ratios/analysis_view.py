@@ -1059,6 +1059,8 @@ def build_analysis(series: Series, context: dict, sources: dict[int, dict], prof
         "dashboard": dashboard(metrics, year),
         "table": statement_table(series, metrics, unit),
         "timeline": disclosure_timeline(metrics, series.years, context.get("disclosures")),
+        "valuation": valuation_base(series, context.get("shares"), sources),
+        "macro": macro_view(context.get("macro"), bool(context.get("macro_enabled")), series.years, metrics, financial),
         "sections": sections,
     }
 
@@ -1465,3 +1467,146 @@ def export_report(body: dict) -> str:
     out += [f"- DART {s['report_name']} (접수번호 {s['rcept_no']}): {s['source_url']}" for s in h["sources"]]
     out += ["", f"> {NOTICE}. 이 리포트는 숫자의 변화만 적은 것이며, 기업이나 주식에 대한 평가나 투자 권유가 아닙니다."]
     return "\n".join(out) + "\n"
+
+
+# --- 가치평가 계산 연습 (C-67) ----------------------------------------------------------------
+# 이 서비스는 주가를 가져오지 않는다. 사용자가 넣은 주가로 PER·PBR을 계산해 보이고, 높다·낮다를 판정하지 않는다.
+
+VALUATION_READING = {
+    "per": "주가가 1년 동안의 주당이익(EPS)의 몇 배인지. 이익이 지금과 같다면 주가만큼 버는 데 몇 년이 걸리는지로 읽기도 한다.",
+    "pbr": "주가가 장부상 주당순자산(BPS)의 몇 배인지. 1배이면 주가와 장부상 주당순자산이 같다.",
+    "earnings_yield": "EPS ÷ 주가. PER을 뒤집은 값으로, 주가 100원당 1년 이익이 몇 원인지다. 금리와 나란히 놓고 보는 경우가 있다.",
+}
+VALUATION_NOTICE = ("주가는 사용자가 넣은 값이며 이 서비스는 주가를 가져오지 않는다. EPS·BPS는 사업보고서 기준(연말)이라 "
+                    "지금 주가와 시점이 다르다. 이 계산으로 주가가 높다·낮다를 판단하지 않는다.")
+
+
+def _share_total(shares: dict | None) -> tuple[Decimal | None, str | None]:
+    rows = (shares or {}).get("rows") or []
+    total = next((r for r in rows if (r.get("se") or "").strip() == "합계"), None)
+    if total is None:
+        return None, None
+    return _dividend_number(total.get("distb_stock_co")), total.get("rcept_no")
+
+
+def valuation_base(series: Series, shares: dict | None, sources: dict[int, dict]) -> dict:
+    """가치평가 연습의 재료: 최근 연도 EPS(기본주당이익, 공시 값), BPS(자본 ÷ 유통주식 수, 계산 값)."""
+    year = series.years[-1]
+    eps = series.amount(year, "eps_basic")
+    equity_key = "equity_owners" if series.amount(year, "equity_owners") is not None else "total_equity"
+    equity = series.amount(year, equity_key)
+    count, shares_rcept = _share_total(shares)
+    report = sources.get(year, {})
+    out = {"year": year, "fs_div_name": FS_DIV_NAMES[series.fs_div], "notice": VALUATION_NOTICE, "reading": VALUATION_READING,
+           "eps": None, "bps": None, "shares": None,
+           "source": {"report_name": report.get("report_name"), "rcept_no": report.get("rcept_no"), "url": report.get("source_url")}}
+    if eps is not None:
+        point = series.point(year, "eps_basic")
+        out["eps"] = {"value": str(eps), "display": f"{eps:,}원", "account": point.account_nm if point else "기본주당이익"}
+    if count:
+        out["shares"] = {"value": str(count), "display": f"{count:,.0f}주", "basis": "보통주·우선주 유통주식 수 합계(자기주식 제외)",
+                         "rcept_no": shares_rcept}
+    if equity is not None and count:
+        bps = (Decimal(equity) / count).quantize(Decimal("1"), ROUND_HALF_UP)
+        name = "지배기업 소유주지분" if equity_key == "equity_owners" else "자본총계"
+        out["bps"] = {"value": str(bps), "display": f"{bps:,}원", "formula": f"{name} ÷ 유통주식 수",
+                      "substitution": f"{readable_won(equity)} ÷ {count:,.0f}주"}
+    out["available"] = out["eps"] is not None or out["bps"] is not None
+    if not out["available"]:
+        out["note"] = "기본주당이익과 주식 수를 공시에서 찾지 못해 계산 연습을 할 수 없습니다."
+    return out
+
+
+def _times(value: Decimal) -> str:
+    return f"{_q2(value):,}배"
+
+
+def valuation_result(base: dict, price: int, macro: dict | None) -> dict:
+    """사용자가 넣은 주가로 PER·PBR·이익수익률. 문장은 숫자를 바꿔 말할 뿐 판정하지 않는다."""
+    p = Decimal(price)
+    out = {"price": f"{price:,}원", "year": base["year"], "items": [], "notice": base["notice"]}
+    eps = Decimal(base["eps"]["value"]) if base.get("eps") else None
+    bps = Decimal(base["bps"]["value"]) if base.get("bps") else None
+    if eps is None:
+        out["items"].append({"key": "per", "name": "PER", "display": "계산할 수 없음", "label": "주당이익(EPS)을 공시에서 찾지 못함"})
+    elif eps <= 0:
+        out["items"].append({"key": "per", "name": "PER", "display": "산출 불가", "label": "주당이익이 0 이하(손실)라 PER을 계산하지 않는다"})
+    else:
+        per = p / eps
+        out["items"].append({"key": "per", "name": "PER", "display": _times(per), "formula": "주가 ÷ 주당이익(EPS)",
+                             "substitution": f"{price:,}원 ÷ {eps:,}원", "reading": base["reading"]["per"]})
+        ey = eps / p
+        out["items"].append({"key": "earnings_yield", "name": "이익수익률", "display": _percent(ey), "formula": "주당이익 ÷ 주가 × 100",
+                             "substitution": f"{eps:,}원 ÷ {price:,}원 × 100", "reading": base["reading"]["earnings_yield"]})
+    if bps is None:
+        out["items"].append({"key": "pbr", "name": "PBR", "display": "계산할 수 없음", "label": "주당순자산(BPS)을 계산할 자료가 없음"})
+    elif bps <= 0:
+        out["items"].append({"key": "pbr", "name": "PBR", "display": "산출 불가", "label": "주당순자산이 0 이하라 PBR을 계산하지 않는다"})
+    else:
+        out["items"].append({"key": "pbr", "name": "PBR", "display": _times(p / bps), "formula": "주가 ÷ 주당순자산(BPS)",
+                             "substitution": f"{price:,}원 ÷ {bps:,}원", "reading": base["reading"]["pbr"]})
+    ktb10 = next((r for r in (macro or {}).get("rows", []) if r["key"] == "ktb10"), None)
+    cell = next((c for c in (ktb10 or {}).get("cells", []) if c["year"] == base["year"] and c.get("value")), None)
+    if cell and eps is not None and eps > 0:
+        out["macro_fact"] = (f"{base['year']}년 국고채 10년 금리(연평균)는 {cell['display']}이고, 이 주가로 계산한 이익수익률은 "
+                             f"{_percent(eps / p)}다. 두 숫자를 나란히 볼 수 있을 뿐, 어느 쪽이 낫다는 뜻은 아니다.")
+    return out
+
+
+# --- 같은 해의 거시 환경 (C-67) ---------------------------------------------------------------
+
+MACRO_LINKS = (
+    ("기준금리·국고채 금리가 오를 때", "빌린 돈의 이자비용이 늘어 순이익과 이자보상배율이 줄어들 수 있다(총차입금 카드)",
+     "미래 이익을 할인하는 금리가 올라, 같은 이익이어도 PER이 낮게 매겨지는 경향이 있다는 설명이 있다"),
+    ("물가가 오를 때", "판매 가격이 오르면 매출이 커지고, 원가도 함께 오르면 영업이익률이 달라진다",
+     "물가가 금리에 영향을 주는 경로로 간접적으로 이어진다"),
+    ("은행(금융업)에서", "금리 변화가 이자수익과 이자비용에 함께 영향을 주어 순이자마진(NIM)이 달라진다",
+     "주당순자산(BPS)에 견준 PBR로 보는 경우가 많다"),
+)
+MACRO_GUIDE = ("거시 지표를 회사 숫자와 같은 해에 나란히 놓은 것은 시기를 맞춰 보라는 뜻일 뿐, 거시 지표가 이 회사 숫자의 원인이라는 뜻이 아니다. "
+               "원인은 사업보고서의 \"이사의 경영진단 및 분석의견\"에서 확인한다.")
+
+
+def macro_view(macro: dict | None, enabled: bool, years: list[int], metrics: dict, financial: bool) -> dict:
+    """연도별: 기준금리(연말), 소비자물가 상승률(전년 대비, 지수로 계산), 국고채 3년·10년(연평균) + 같은 해의 회사 지표."""
+    links = [{"change": a, "company": b, "valuation": c} for a, b, c in MACRO_LINKS]
+    if not macro or not any(macro.get(k) for k in ("base_rate", "cpi_index", "ktb3", "ktb10")):
+        note = ("한국은행 ECOS 인증키(.env의 ECOS_API_KEY)가 없어 거시 지표를 받지 않았습니다. 키를 넣고 \"다시 가져오기\"를 누르면 채워집니다."
+                if not enabled else "거시 지표를 아직 받지 못했습니다. \"다시 가져오기\"를 누르면 다시 받습니다.")
+        return {"available": False, "note": note, "links": links, "guide": MACRO_GUIDE}
+
+    def value(key, year):
+        raw = ((macro.get(key) or {}).get("values") or {}).get(str(year))
+        return Decimal(raw) if raw not in (None, "") else None
+
+    rows = []
+    for key, label, basis in (("base_rate", "한국은행 기준금리", "연말"), ("ktb3", "국고채 3년 금리", "연평균"),
+                              ("ktb10", "국고채 10년 금리", "연평균")):
+        cells = []
+        for y in years:
+            v = value(key, y)
+            cells.append({"year": y, "value": None if v is None else str(v), "display": "자료 없음" if v is None else f"{v:,.2f}%"})
+        rows.append({"key": key, "label": label, "basis": basis, "cells": cells})
+    cpi_cells = []
+    for y in years:
+        cur, prev = value("cpi_index", y), value("cpi_index", y - 1)
+        rate = None if cur is None or prev is None or prev == 0 else (cur / prev - 1) * 100
+        cpi_cells.append({"year": y, "value": None if rate is None else str(_q2(rate)),
+                          "display": "자료 없음" if rate is None else f"{_q2(rate):,}%"})
+    rows.insert(1, {"key": "cpi", "label": "소비자물가 상승률", "basis": "전년 대비, 소비자물가지수(2020=100)로 계산", "cells": cpi_cells})
+    company_keys = ("operating_income_growth", "roa" if financial else "operating_margin", "roe", "debt_ratio")
+    company = [{"key": k, "label": _name(k), "cells": [{"year": y, "display": _value_or_label(metrics[k][y])} for y in years]}
+               for k in company_keys]
+    facts = []
+    base = rows[0]["cells"]
+    known = [c for c in base if c["value"] is not None]
+    if len(known) >= 2:
+        facts.append(f"한국은행 기준금리(연말)는 {known[0]['year']}년 {known[0]['display']}에서 {known[-1]['year']}년 {known[-1]['display']}로 변했다.")
+    ktb = [c for c in rows[3]["cells"] if c["value"] is not None]
+    if ktb:
+        top = max(ktb, key=lambda c: Decimal(c["value"]))
+        facts.append(f"국고채 10년 금리(연평균)가 이 기간에 가장 높았던 해는 {top['year']}년({top['display']})이다.")
+    fetched = max((m.get("fetched_at") or "" for m in macro.values()), default="")
+    return {"available": True, "rows": rows, "company": company, "facts": facts, "links": links, "guide": MACRO_GUIDE,
+            "source": {"name": "한국은행 경제통계시스템(ECOS)", "url": "https://ecos.bok.or.kr",
+                       "tables": "722Y001 기준금리, 901Y009 소비자물가지수, 721Y001 시장금리(국고채)", "fetched_at": fetched[:10]}}

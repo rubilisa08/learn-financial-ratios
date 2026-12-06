@@ -18,3 +18,6 @@ __pycache__/
 node_modules/
 .DS_Store
 Thumbs.db
+
+# 이름에 .env가 붙은 파일(예: 복사본)도 올리지 않는다. 키가 들어 있을 수 있다
+*.env

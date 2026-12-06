@@ -24,6 +24,7 @@ from conftest import FIXTURES
 from test_web_analysis import NOT_FOUND, FakeDart
 
 SAMSUNG, HYNIX, KB = "00126380", "00164779", "00688996"
+GONE = "00130897"  # 옛 하나은행: 2024년 이후 공시가 없어 DART가 013을 준다(2026-12-07 확인)
 
 
 class MultiDart(FakeDart):
@@ -47,7 +48,8 @@ def client(tmp_path):
     app = create_app(settings)
     app.state.service.store.replace_companies(
         [{"corp_code": SAMSUNG, "corp_name": "삼성전자", "stock_code": "005930", "modify_date": "20260101"},
-         {"corp_code": HYNIX, "corp_name": "SK하이닉스", "stock_code": "000660", "modify_date": "20260101"}],
+         {"corp_code": HYNIX, "corp_name": "SK하이닉스", "stock_code": "000660", "modify_date": "20260101"},
+         {"corp_code": GONE, "corp_name": "하나은행", "stock_code": "002860", "modify_date": "20170101"}],
         updated_at="2026-11-29")
     return TestClient(app)
 
@@ -114,3 +116,16 @@ def test_mixed_sectors_are_flagged():
     margin = next(r for g in cmp["groups"] for r in g["rows"] if r["metric_key"] == "operating_margin")
     assert margin["cells"][0]["display"] == "해당 없음(금융업)" and margin["average"] is None
     assert [c["metric_key"] for c in cmp["charts"]][1] == "roa"  # 금융업이 있으면 영업이익률 대신 ROA
+
+
+
+def test_failed_company_is_not_recreated_on_every_poll(client):
+    """비교 화면은 받는 중인 회사가 있으면 1.5초마다 다시 묻는다. 실패한 리포트를 새로 만들면 끝없이 되풀이된다(C-68)."""
+    samsung = _report(client, SAMSUNG, "r1")
+    store = client.app.state.service.store
+    for _ in range(3):
+        out = client.post(f"/api/reports/{samsung['report_id']}/comparison", json={"corp_codes": [GONE, HYNIX]}).json()
+        assert out["failed"] == ["하나은행"] and out["pending"] == []
+    gone = [r for r in store.list_reports() if r["corp_code"] == GONE]
+    assert len(gone) == 1 and gone[0]["status"] == "failed"
+    assert [c["name"] for c in out["comparison"]["companies"]] == ["삼성전자", "SK하이닉스"]

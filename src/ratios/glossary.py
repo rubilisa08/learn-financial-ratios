@@ -120,7 +120,56 @@ DICTIONARY_TERMS: dict[str, Term] = {
                 "전자공시시스템 접수번호(rcept_no). 원문 주소는 dart.fss.or.kr/dsaf001/main.do?rcpNo=접수번호.", False),
 }
 
-TERMS: dict[str, Term] = {**DOCS05_TERMS, **ANALYSIS_TERMS, **DICTIONARY_TERMS}
+
+# 출처 대조 용어(C-66). 공공 경제용어사전(KDI 경제교육·정보센터, 한국은행)에서 본문을 열어 뜻과 산식을 대조한 뒤
+# 문장은 새로 썼다(출처 문장을 옮기지 않는다). 출처의 평가 문장("양호", "부실" 등)은 넣지 않았다. 사용자 검토 전이다.
+SOURCED_TERMS: dict[str, Term] = {
+    "계속기업": _t("회사가 앞으로도 문을 닫지 않고 계속 영업한다고 보는 전제. 재무제표는 이 전제 위에서 만든다.",
+                "기업이 예측 가능한 기간 동안 영업을 계속할 것이라는 회계의 기본 가정. 자산·부채 금액은 이 가정 위에서 측정한다.", False),
+    "당좌비율": _t("1년 안에 갚을 빚 100원마다 곧바로 현금으로 쓸 수 있는 자산이 몇 원인지. 유동비율과 달리 재고는 넣지 않는다.",
+                "당좌자산 ÷ 유동부채 × 100. 당좌자산은 현금·예금·단기 유가증권처럼 바로 현금으로 바꿀 수 있는 자산이다.", False),
+    "대손충당금": _t("빌려준 돈이나 받을 돈 가운데 돌려받지 못할 것으로 보이는 금액을 미리 비용으로 잡아 둔 것.",
+                  "대출채권·매출채권에서 회수하지 못할 것으로 예상되는 금액을 차감하는 계정. 은행은 감독 기준과의 차이를 대손준비금으로 따로 쌓는다.", False),
+    "리스부채": _t("건물·설비 같은 자산을 빌려 쓰면서 앞으로 내야 할 사용료를 부채로 잡은 것.",
+                "리스 계약에 따라 지급할 리스료를 부채로 인식한 금액. 이 서비스의 총차입금에는 넣지 않는다.", False),
+    "법인세": _t("회사가 번 소득에 매기는 세금. 손익계산서에서 법인세비용을 빼고 남은 것이 당기순이익이다.",
+              "법인의 사업 소득에 부과되는 국세. 손익계산서의 법인세비용은 그해에 낼 세금과 이연법인세 변동을 더한 금액이다.", False),
+    "예대율": _t("은행이 받은 예금 100원에 견주어 대출을 몇 원 해 주었는지.", "총대출 ÷ 총예금. 은행이 예금으로 모은 돈에 비해 대출을 얼마나 했는지 보는 은행 지표.", False),
+    "유보율": _t("회사가 쌓아 둔 잉여금이 주주가 처음 낸 자본금의 몇 %인지.", "(이익잉여금 + 자본잉여금) ÷ 납입자본금 × 100.", False),
+    "이자보상배율": _t("본업으로 번 이익(영업이익)이 한 해 이자비용의 몇 배인지.",
+                    "영업이익 ÷ 이자비용. 1배이면 영업이익과 이자비용이 같다는 뜻이다.", False),
+    "자기주식": _t("회사가 이미 발행한 자기 회사 주식을 다시 사들여 가지고 있는 것. 자사주라고도 한다.",
+                "회사가 발행한 주식을 소각이나 재발행 등의 목적으로 다시 취득한 주식. 재무상태표에서 자본을 줄이는 항목으로 표시한다.", False),
+    "자본잉여금": _t("영업으로 번 이익이 아니라 주식 발행 같은 자본 거래에서 생긴 잉여금.",
+                  "자본거래에서 생긴 잉여금(주식발행초과금, 자기주식처분이익 등). 손익거래에서 생긴 이익잉여금과 구분한다.", False),
+    "재고자산회전율": _t("1년 동안 쌓아 둔 재고가 몇 번 팔려 나가 매출이 되었는지.",
+                     "매출액 ÷ 평균 재고자산. 자료에 따라 매출액 대신 매출원가를 쓰기도 한다.", False),
+    "사업연도": _t("회사가 장부를 정리하는 1년 단위. 12월에 끝나는 회사가 많다.",
+                "회계 기록을 나누어 결산하는 기간 단위. 회계연도라고도 하며, 사업보고서는 사업연도마다 낸다.", False),
+    "사채": _t("회사가 투자자에게서 돈을 빌리면서 발행하는 채권. 회사채라고도 한다.",
+              "주식회사가 자금을 조달하려고 발행하는 채무증권. 정해진 이자를 주고 만기에 원금을 갚는다.", False),
+    "주당순이익(EPS)": _t("당기순이익을 주식 한 주당으로 나눈 값.", "당기순이익을 발행 주식 수로 나눈 값으로, 주식 1주가 1년 동안 낸 이익을 나타낸다.", False),
+    "순이자마진(NIM)": _t("은행이 이자로 번 돈에서 이자로 낸 돈을 빼고, 굴린 자산 100원당 몇 원을 남겼는지.",
+                       "(이자수익 − 이자비용) ÷ 이자수익자산 평균 잔액. 은행의 대표적인 수익성 지표다.", False),
+    "고정이하여신비율": _t("은행 대출 가운데 돌려받기 어려워진 대출이 차지하는 비율.",
+                      "(고정 + 회수의문 + 추정손실 여신) ÷ 총여신 × 100. 은행은 여신을 정상·요주의·고정·회수의문·추정손실 5단계로 나눈다.", False),
+    "BIS 자기자본비율": _t("은행이 위험을 반영한 자산에 견주어 자기자본을 얼마나 가지고 있는지.",
+                        "자기자본 ÷ 위험가중자산 × 100. 바젤 기준에서 은행이 유지해야 할 최저 수준은 8%다.", False),
+    "주가수익비율(PER)": _t("주가가 주식 한 주의 1년 이익(EPS)의 몇 배인지.",
+                         "주가 ÷ 주당순이익(EPS). 이 서비스는 주가를 가져오지 않고, 사용자가 넣은 주가로만 계산한다.", False),
+    "기준금리": _t("한국은행이 정하는 정책금리. 금융기관과 돈을 주고받을 때 기준이 되는 금리다.",
+                "한국은행 금융통화위원회가 결정하는 정책금리로, 한국은행과 금융기관이 환매조건부채권(RP) 매매 등 자금거래를 할 때 기준으로 쓰인다.", False),
+    "소비자물가지수": _t("가계가 사는 상품과 서비스의 가격이 평균적으로 얼마나 변했는지 보여 주는 지수. 기준 연도를 100으로 한다.",
+                    "통계청이 작성하는 물가지표로, 가계 소비지출에서 비중이 큰 상품·서비스의 가격을 기준년 = 100으로 지수화한다. 전년 대비 변화율이 소비자물가 상승률이다.", False),
+    "국고채": _t("정부가 돈을 빌리면서 발행하는 채권. 국가가 발행해 신용도가 높다.",
+              "정부가 재정 자금을 마련하려고 발행하는 국채의 대표 종류. 만기(3년, 10년 등)마다 금리가 따로 있으며, 이 화면은 한국은행 ECOS의 연평균 금리를 쓴다.", False),
+    "인플레이션": _t("물건과 서비스의 가격이 전반적으로, 계속해서 오르는 현상.",
+                  "물가 수준이 전반적이고 지속적으로 오르는 현상으로, 반대는 디플레이션이다. 수요가 늘거나 생산비용이 오르면 생긴다.", False),
+    "보통주자본비율(CET1)": _t("BIS 자기자본비율 가운데 보통주와 잉여금처럼 기본이 되는 자본만으로 계산한 비율.",
+                            "보통주자본 ÷ 위험가중자산 × 100. 보통주자본은 보통주, 자본잉여금, 이익잉여금, 기타포괄손익누계액 등이며 바젤Ⅲ 최저 기준은 4.5%다.", False),
+}
+
+TERMS: dict[str, Term] = {**DOCS05_TERMS, **ANALYSIS_TERMS, **DICTIONARY_TERMS, **SOURCED_TERMS}
 
 
 @dataclass(frozen=True)
@@ -129,9 +178,11 @@ class TermMeta:
     aliases: tuple[str, ...] = ()  # 화면 문장에서 이 용어로 알아볼 다른 이름
     metric: str | None = None  # 같은 이름의 지표 카드(이 회사의 값을 보여 줄 때)
     caution: str | None = None  # 읽을 때 주의할 점(업종 등)
+    source: tuple[str, str, str] | None = None  # (출처 사전, 그 사전의 표제어, 주소). 대조한 공공 사전(C-66)
 
 
-CATEGORIES = ("기본 개념", "재무상태표", "손익계산서", "현금흐름", "비율·지표", "배당", "공시")
+CATEGORIES = ("기본 개념", "재무상태표", "손익계산서", "현금흐름", "비율·지표", "배당", "공시", "금융업", "거시 경제")
+SOURCE_NAMES = {"KDI": "KDI 경제교육·정보센터 시사용어사전", "BOK": "한국은행 경제용어사전"}
 _FIN = "금융회사는 고객 예금이나 보험 계약이 부채에 들어 있어 제조업과 같은 기준으로 읽지 않는다."
 META: dict[str, TermMeta] = {
     "유동자산": TermMeta("재무상태표", metric=None, caution="금융회사의 재무상태표는 유동·비유동으로 나뉘지 않아 이 항목이 없을 수 있다."),
@@ -181,8 +232,35 @@ META: dict[str, TermMeta] = {
     "주요사항보고서": TermMeta("공시"),
     "기재정정": TermMeta("공시", aliases=("정정공시",)),
     "접수번호": TermMeta("공시"),
+    "계속기업": TermMeta("기본 개념"),
+    "당좌비율": TermMeta("비율·지표", caution="이 서비스는 이 값에 필요한 계정을 아직 받지 않아 계산하지 않는다. 뜻을 알아 두는 용도다."),
+    "대손충당금": TermMeta("재무상태표"),
+    "리스부채": TermMeta("재무상태표"),
+    "법인세": TermMeta("손익계산서", aliases=("법인세비용",)),
+    "예대율": TermMeta("금융업", caution="은행·금융지주의 건전성·수익성 지표다. 단일회사 재무제표 API에 없어 이 서비스는 계산하지 않는다(C-56)."),
+    "유보율": TermMeta("비율·지표", caution="높고 낮음만으로 회사 상태를 판단하지 않는다. 투자를 늘리거나 자산을 팔아도 달라진다. 이 서비스는 이 값에 필요한 계정을 아직 받지 않아 계산하지 않는다. 뜻을 알아 두는 용도다."),
+    "이자보상배율": TermMeta("비율·지표", aliases=("이자보상비율",), caution="이 서비스는 이 값에 필요한 계정을 아직 받지 않아 계산하지 않는다. 뜻을 알아 두는 용도다."),
+    "자기주식": TermMeta("재무상태표", aliases=("자사주",)),
+    "자본잉여금": TermMeta("재무상태표"),
+    "재고자산회전율": TermMeta("비율·지표", caution="이 서비스는 이 값에 필요한 계정을 아직 받지 않아 계산하지 않는다. 뜻을 알아 두는 용도다."),
+    "사업연도": TermMeta("기본 개념", aliases=("회계연도",)),
+    "사채": TermMeta("재무상태표", aliases=("회사채",)),
+    "주당순이익(EPS)": TermMeta("비율·지표", aliases=("주당순이익", "EPS")),
+    "순이자마진(NIM)": TermMeta("금융업", aliases=("순이자마진", "NIM"), caution="은행·금융지주의 건전성·수익성 지표다. 단일회사 재무제표 API에 없어 이 서비스는 계산하지 않는다(C-56)."),
+    "고정이하여신비율": TermMeta("금융업", aliases=("NPL 비율",), caution="은행·금융지주의 건전성·수익성 지표다. 단일회사 재무제표 API에 없어 이 서비스는 계산하지 않는다(C-56)."),
+    "BIS 자기자본비율": TermMeta("금융업", aliases=("BIS비율",), caution="은행·금융지주의 건전성·수익성 지표다. 단일회사 재무제표 API에 없어 이 서비스는 계산하지 않는다(C-56)."),
+    "주가수익비율(PER)": TermMeta("비율·지표", aliases=("주가수익비율", "PER"),
+                               caution="같은 회사의 과거나 비슷한 회사와 견주어 보는 지표다. 이 서비스는 높다·낮다를 판정하지 않는다(C-67)."),
+    "기준금리": TermMeta("거시 경제", aliases=("한국은행 기준금리",)),
+    "소비자물가지수": TermMeta("거시 경제", aliases=("소비자물가 상승률", "CPI")),
+    "국고채": TermMeta("거시 경제", aliases=("국고채 3년 금리", "국고채 10년 금리")),
+    "인플레이션": TermMeta("거시 경제"),
+    "보통주자본비율(CET1)": TermMeta("금융업", aliases=("보통주자본비율", "CET1"), caution="은행·금융지주의 건전성·수익성 지표다. 단일회사 재무제표 API에 없어 이 서비스는 계산하지 않는다(C-56)."),
 }
+SOURCES: dict[str, tuple[str, str, str]] = {'주가수익비율(PER)': ('BOK', '주가수익비율(PER)', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EC%A3%BC%EA%B0%80%EC%88%98%EC%9D%B5%EB%B9%84%EC%9C%A8'), '기준금리': ('BOK', '기준금리', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EA%B8%B0%EC%A4%80%EA%B8%88%EB%A6%AC'), '소비자물가지수': ('BOK', '소비자물가지수(CPI)', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EC%86%8C%EB%B9%84%EC%9E%90%EB%AC%BC%EA%B0%80%EC%A7%80%EC%88%98'), '국고채': ('KDI', '국고채', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=555'), '인플레이션': ('KDI', '인플레이션', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2051'), '계속기업': ('KDI', '계속기업', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=403'), '당좌비율': ('KDI', '당좌비율', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=864'), '대손충당금': ('KDI', '대손충당금', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=875'), '리스부채': ('KDI', '리스', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=988'), '법인세': ('KDI', '법인세', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=1171'), '예대율': ('KDI', '예대율', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=1838'), '유보율': ('KDI', '유보율', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=1975'), '이자보상배율': ('KDI', '이자보상배율', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2019'), '자기주식': ('KDI', '자기주식', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2090'), '자본잉여금': ('KDI', '자본잉여금', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2100'), '재고자산회전율': ('KDI', '재고자산회전율', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=3026'), '사업연도': ('KDI', '회계연도', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2937'), '사채': ('KDI', '회사채', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2939'), '주당순이익(EPS)': ('BOK', '주당순이익(EPS)', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EC%A3%BC%EB%8B%B9%EC%88%9C%EC%9D%B4%EC%9D%B5'), '순이자마진(NIM)': ('BOK', '순이자마진(NIM)', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EC%88%9C%EC%9D%B4%EC%9E%90%EB%A7%88%EC%A7%84'), '고정이하여신비율': ('BOK', '고정이하여신비율', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EA%B3%A0%EC%A0%95%EC%9D%B4%ED%95%98%EC%97%AC%EC%8B%A0%EB%B9%84%EC%9C%A8'), 'BIS 자기자본비율': ('BOK', 'BIS 자기자본비율', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=BIS%20%EC%9E%90%EA%B8%B0%EC%9E%90%EB%B3%B8%EB%B9%84%EC%9C%A8'), '보통주자본비율(CET1)': ('BOK', '보통주자본(Common Equity Tier 1)', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EB%B3%B4%ED%86%B5%EC%A3%BC%EC%9E%90%EB%B3%B8'), '영업이익': ('KDI', '영업이익', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=1831'), '잉여현금흐름(FCF)': ('KDI', '잉여현금흐름', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2081'), '자기자본비율': ('KDI', '자기자본비율', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=2089'), '감가상각비': ('KDI', '감가상각비', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=312'), '연결재무제표': ('KDI', '연결재무제표', 'https://eiec.kdi.re.kr/material/wordDicDetail.do?dic_idx=1810'), '영업이익률': ('BOK', '매출액영업이익률', 'https://www.bok.or.kr/portal/ecEdu/ecWordDicary/search.do?menuNo=200688&query=%EB%A7%A4%EC%B6%9C%EC%95%A1%EC%98%81%EC%97%85%EC%9D%B4%EC%9D%B5%EB%A5%A0')}
+META = {k: (TermMeta(**{**m.__dict__, "source": SOURCES[k]}) if k in SOURCES else m) for k, m in META.items()}
 assert set(META) == set(TERMS), set(META) ^ set(TERMS)
+assert set(SOURCES) <= set(TERMS)
 assert all(m.category in CATEGORIES for m in META.values())
 
 

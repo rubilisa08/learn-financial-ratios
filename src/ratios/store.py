@@ -42,6 +42,13 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE TABLE IF NOT EXISTS company_profiles (
     corp_code TEXT PRIMARY KEY, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS company_shares (
+    corp_code TEXT NOT NULL, bsns_year TEXT NOT NULL, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL,
+    PRIMARY KEY (corp_code, bsns_year)
+);
+CREATE TABLE IF NOT EXISTS macro_series (
+    series_key TEXT PRIMARY KEY, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS company_dividends (
     corp_code TEXT NOT NULL, bsns_year TEXT NOT NULL, data_json TEXT NOT NULL, fetched_at TEXT NOT NULL,
     PRIMARY KEY (corp_code, bsns_year)
@@ -230,11 +237,12 @@ class Store:
         return dict(row) if row else None
 
     def find_analysis_report(self, corp_code: str, bsns_year: str, fs_div: str) -> dict | None:
-        """회사 비교(F-28)에서 다시 쓸 분석 리포트: 같은 회사·연도·기준의 가장 최근 것(실패한 것은 빼고)."""
+        """회사 비교(F-28)에서 다시 쓸 분석 리포트: 같은 회사·연도·기준의 가장 최근 것. 실패한 것도 돌려준다.
+        실패한 것을 빼면 비교 화면이 다시 물을 때마다 새 리포트를 만들어 끝없이 실패를 되풀이한다(C-68)."""
         with self.connect() as db:
             row = db.execute(
                 "SELECT * FROM reports WHERE corp_code = ? AND bsns_year = ? AND fs_div = ? AND mode = 'analysis' "
-                "AND reprt_code = '11011' AND status != 'failed' ORDER BY id DESC LIMIT 1",
+                "AND reprt_code = '11011' ORDER BY id DESC LIMIT 1",
                 (corp_code, bsns_year, fs_div)).fetchone()
         return dict(row) if row else None
 
@@ -314,6 +322,27 @@ class Store:
             row = db.execute("SELECT data_json, fetched_at FROM company_dividends WHERE corp_code = ? AND bsns_year = ?",
                              (corp_code, bsns_year)).fetchone()
         return None if row is None else {"rows": json.loads(row["data_json"]), "fetched_at": row["fetched_at"]}
+
+    def save_shares(self, corp_code: str, bsns_year: str, rows: list[dict]) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO company_shares (corp_code, bsns_year, data_json, fetched_at) VALUES (?, ?, ?, ?)",
+                       (corp_code, bsns_year, json.dumps(rows, ensure_ascii=False), now()))
+
+    def get_shares(self, corp_code: str, bsns_year: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute("SELECT data_json, fetched_at FROM company_shares WHERE corp_code = ? AND bsns_year = ?",
+                             (corp_code, bsns_year)).fetchone()
+        return None if row is None else {"rows": json.loads(row["data_json"]), "fetched_at": row["fetched_at"]}
+
+    def save_macro(self, series_key: str, values: dict) -> None:
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO macro_series (series_key, data_json, fetched_at) VALUES (?, ?, ?)",
+                       (series_key, json.dumps(values, ensure_ascii=False), now()))
+
+    def get_macro(self) -> dict[str, dict]:
+        with self.connect() as db:
+            rows = db.execute("SELECT series_key, data_json, fetched_at FROM macro_series").fetchall()
+        return {r["series_key"]: {"values": json.loads(r["data_json"]), "fetched_at": r["fetched_at"]} for r in rows}
 
     def get_profile(self, corp_code: str) -> dict | None:
         with self.connect() as db:

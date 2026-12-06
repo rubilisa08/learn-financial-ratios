@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from ratios.accounts import extract_accounts
-from ratios.analysis_view import EXPLANATIONS, build_analysis, compare_companies, export_facts, export_report, export_table
+from ratios.analysis_view import EXPLANATIONS, build_analysis, valuation_result, compare_companies, export_facts, export_report, export_table
 from ratios.examples import EXAMPLE_NOTE, EXAMPLES
 from ratios import assistant
 from ratios.calc import display_value
@@ -36,8 +36,11 @@ from ratios.display import (
 )
 from ratios.glossary import CATEGORIES as GLOSSARY_CATEGORIES
 from ratios.glossary import META as GLOSSARY_META
+from ratios.glossary import SOURCE_NAMES as GLOSSARY_SOURCE_NAMES
 from ratios.glossary import TERMS
 from ratios.hangul import choseong
+from ratios.ecos import SERIES as ECOS_SERIES
+from ratios.ecos import EcosClient, EcosError
 from ratios.metrics import METRICS, apply_financial, compute_metrics, is_financial
 from ratios.store import FINISHED_RUN_STATUSES, Store, now
 from ratios.timeseries import ReportInput, SeriesError, build_series
@@ -81,6 +84,7 @@ class Settings:
     assistant_daily_limit: int = 100  # 하루 언어 모델 호출 상한(C-43)
     assistant_in_learning: bool = True  # 학습 모드에서도 질문 창을 연다(C-43)
     assistant_provider_label: str = "외부 AI 서비스"  # 화면 안내 문구에 쓴다(D-21)
+    ecos_factory: Callable[[], EcosClient | None] | None = None  # 거시 지표(C-67). None이면 받지 않는다
 
 
 @dataclass
@@ -154,6 +158,8 @@ class ReportService:
                 "analogy": EXPLANATIONS[meta.metric].analogy if meta.metric else None,
                 "formula": metric.formula if metric else None,
                 "choseong": choseong(name),
+                "source": {"name": GLOSSARY_SOURCE_NAMES[meta.source[0]], "entry": meta.source[1], "url": meta.source[2]}
+                if meta.source else None,
             })
         return {"categories": list(GLOSSARY_CATEGORIES), "terms": terms,
                 "note": "\"초안\" 표시가 있는 용어는 검토 전입니다. 정의는 학습용으로 쉽게 줄인 것입니다."}
@@ -360,6 +366,8 @@ class ReportService:
         self._refresh_disclosures(report["corp_code"], int(report["bsns_year"]) - 4, force_fetch)
         for div_year in (report["bsns_year"], str(int(report["bsns_year"]) - 2)):
             self._refresh_dividends(report["corp_code"], div_year, force_fetch)
+        self._refresh_shares(report["corp_code"], report["bsns_year"], force_fetch)
+        self._refresh_macro(int(report["bsns_year"]) - 5, int(report["bsns_year"]), force_fetch)
         build_series(self._analysis_inputs(self.store.get_report(report_id)))
 
     def _refresh_profile(self, corp_code: str, force: bool) -> None:
@@ -410,6 +418,53 @@ class ReportService:
         finally:
             client.close()
 
+    def _refresh_shares(self, corp_code: str, bsns_year: str, force: bool) -> None:
+        """주식의 총수 현황(PER·PBR 연습의 주당순자산에 쓴다, C-67). 실패해도 리포트는 만든다."""
+        if self.store.get_shares(corp_code, bsns_year) and not force:
+            return
+        client = self._dart()
+        try:
+            if hasattr(client, "fetch_share_counts"):
+                self.store.save_shares(corp_code, bsns_year, client.fetch_share_counts(corp_code, bsns_year))
+        except DartError as exc:
+            log.warning("주식 수를 받지 못했습니다: %s", exc.kind)
+        finally:
+            client.close()
+
+    def _refresh_macro(self, start: int, end: int, force: bool) -> None:
+        """한국은행 ECOS 거시 지표(C-67). 인증키가 없으면 받지 않는다. 회사와 무관하므로 하루 동안 다시 쓴다."""
+        factory = self.settings.ecos_factory
+        if factory is None:
+            return
+        cached = self.store.get_macro()
+        fresh = all(k in cached and str(start) in cached[k]["values"] and str(end) in cached[k]["values"]
+                    and datetime.now(timezone.utc) - datetime.fromisoformat(cached[k]["fetched_at"]) < PROFILE_MAX_AGE
+                    for k in ECOS_SERIES)
+        if fresh and not force:
+            return
+        client = factory()
+        if client is None:
+            return
+        try:
+            for key in ECOS_SERIES:
+                values = client.fetch_annual(key, start, end)
+                if values:
+                    merged = {**(cached.get(key, {}).get("values") or {}), **{str(y): v for y, v in values.items()}}
+                    self.store.save_macro(key, merged)
+        except EcosError as exc:
+            log.warning("거시 지표를 받지 못했습니다: %s", exc)
+        finally:
+            client.close()
+
+    def valuation(self, report_id: int, price: str) -> dict:
+        """가치평가 계산 연습(C-67): 사용자가 넣은 주가로 PER·PBR을 계산한다. 이 서비스는 주가를 가져오지 않는다."""
+        body = self.get_report(report_id)
+        if body.get("mode") != "analysis" or not body.get("valuation"):
+            raise ApiError(409, "not_ready", "분석 리포트가 준비된 뒤에 계산할 수 있습니다.", "잠시 뒤 다시 시도해 주세요.")
+        if not re.fullmatch(r"\d{1,9}", (price or "").replace(",", "")) or int(price.replace(",", "")) <= 0:
+            raise ApiError(400, "invalid_input", "주가는 1원 이상의 숫자로 넣어 주세요.", "예: 70000")
+        return valuation_result(body["valuation"], int(price.replace(",", "")), body.get("macro"))
+
     def _analysis_snapshots(self, report: dict) -> list[dict]:
         ids = [report["snapshot_id"], report.get("history_snapshot_id")]
         return [s for s in (self.store.get_snapshot(i) for i in ids if i) if s]
@@ -442,7 +497,9 @@ class ReportService:
              "collection": _collection_status(report),
              "disclosures": self.store.get_disclosures(report["corp_code"]),
              "dividends": {int(y): d for y in (report["bsns_year"], str(int(report["bsns_year"]) - 2))
-                           if (d := self.store.get_dividends(report["corp_code"], y))}},
+                           if (d := self.store.get_dividends(report["corp_code"], y))},
+             "shares": self.store.get_shares(report["corp_code"], report["bsns_year"]),
+             "macro": self.store.get_macro(), "macro_enabled": self.settings.ecos_factory is not None},
             sources, profile["data"] if profile else None, report["level"],
         )
         analysis["header"].update({"level": report["level"], "report_name": REPORT_NAMES.get(report["reprt_code"]),
@@ -479,6 +536,7 @@ class ReportService:
             if found["status"] == "ready":
                 reports.append(found)
             elif found["status"] == "failed":
+                # 실패한 리포트가 있으면 새로 만들지 않는다. 다시 받으려면 그 리포트에서 "다시 가져오기"를 쓴다(C-68)
                 failed.append(found["corp_name"])
             else:
                 pending.append(found["corp_name"])

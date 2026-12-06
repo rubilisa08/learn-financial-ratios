@@ -50,6 +50,13 @@ def load_env(env_file: Path | None = None) -> None:
     load_dotenv(env_file or PROJECT_ROOT / ".env", override=False)
 
 
+def get_ecos_api_key(env_file: Path | None = None) -> str | None:
+    """한국은행 ECOS 인증키(C-67). 없으면 None이고, 거시 지표 칸에 안내만 보인다. 값은 어디에도 출력하지 않는다."""
+    load_env(env_file)
+    key = (os.environ.get("ECOS_API_KEY") or "").strip()
+    return key if key and key.isalnum() else None
+
+
 def get_openai_api_key(env_file: Path | None = None) -> str:
     """질문 도우미용 `.env`의 OPENAI_API_KEY(DECISIONS.md D-21). 값은 어디에도 출력하지 않는다."""
     load_env(env_file)

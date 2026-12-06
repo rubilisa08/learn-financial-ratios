@@ -388,6 +388,7 @@ SQLite에 표 두 개를 더한다. 계정·비율·오답 값은 지금처럼 �
 | `timeline` | 공시 타임라인(C-56): `available`, `groups[]`(`year`, `title`, `points[]`, `annual`, `items[]`: `date`, `title`, `kind_name`, `corrected`, `rcept_no`, `url`), `count`, `fetched_at`, `guide` |
 | `sections[E].dividends`, `suggestions[]` | 배당 표(`available`, `rows[]`, `facts[]`, `sources[]`, `note`, `gauge`(최근 연도 배당성향 값과 이름표, C-63), C-58), 질문 도우미 추천 질문(C-59) |
 | `summary[].range`, `summary[].updown`, `table.rows[].yoy[].heat` | 핵심 타일의 5년 범위 위치(`position` 0~100, `low`·`high`와 연도), 전년보다 늘어난·줄어든 해의 수와 연도별 방향(`updown.years[]`: `year`, `direction` up·down·flat·null, C-64), 요약표 전년 대비 칸의 진하기 0~3 (C-62) |
+| `valuation`, `macro` | 가치평가 재료(`eps`, `bps`(산식·대입), `shares`, `source`, `notice`), 같은 해의 거시 환경(`available`, `rows[]` 기준금리·물가 상승률·국고채 3년·10년, `company[]`, `facts[]`, `links[]`, `guide`, `source` 또는 `note`) (C-67) |
 
 **분석 모드 추가 요청 (2026-12-05)**
 
@@ -395,7 +396,8 @@ SQLite에 표 두 개를 더한다. 계정·비율·오답 값은 지금처럼 �
 |---|---|---|
 | GET /api/reports/{id}/export?part=table\|facts\|report&format=csv\|md | 없음 | 표 CSV·Markdown(원문 단위 정확한 값), 사실 문장 Markdown, 분석 리포트 Markdown 파일(`part=report`, 내려받기 헤더 포함, C-60). 다른 조합은 400 (C-55) |
 | POST /api/reports/{id}/comparison | `corp_codes`(1~3개) | `pending[]`(받는 중인 회사), `failed[]`, `comparison`(`companies`, `groups[].rows[]`(`cells`, `average`), `facts[]`, `charts[]`, `average_note`, `mixed_note`). 같은 연도·기준의 분석 리포트를 다시 쓰고 없으면 새로 받는다 (C-57) |
-| GET /api/glossary | 없음 | 용어 사전(C-61): `categories[]`, `terms[]`(`term`, `category`, `basic`, `intermediate`, `reviewed`, `aliases[]`, `metric`, `caution`, `analogy`, `formula`, `choseong`), `note` |
+| GET /api/glossary | 없음 | 용어 사전(C-61): `categories[]`, `terms[]`(`term`, `category`, `basic`, `intermediate`, `reviewed`, `aliases[]`, `metric`, `caution`, `analogy`, `formula`, `choseong`, `source`(`name`, `entry`, `url` 또는 null, C-66)), `note` |
+| GET /api/reports/{id}/valuation?price= | 주가(원, 숫자 1~9자리, 쉼표 허용) | 가치평가 계산 연습(C-67): `items[]`(`key` per·earnings_yield·pbr, `display`, `formula`, `substitution`, `reading` 또는 `label`), `macro_fact`, `notice`. 잘못된 주가는 400 |
 | `sections[].chart` | 구역 차트: `title`, `unit`(`won` \| `percent`), `series[]`(`metric_key`, `kind`), `note`. 값이 한 해도 없는 지표는 빠져서 온다. F 구역은 null |
 | `sections[].notice`, `sections[].not_applicable[]` | 업종 안내 한 줄(없으면 null), 이 회사에 맞지 않아 카드로 만들지 않는 지표의 `name`과 `reason`. 카드에는 `applicable`, `reason`이 있다 |
 | `table.omitted[]`, `dashboard.lines[]` | 요약표에서 뺀 행 이름, 대시보드 추세선에 그릴 지표 |

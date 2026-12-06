@@ -136,9 +136,13 @@ def build_series(reports: list[ReportInput]) -> Series:
     return series
 
 
+PER_SHARE_KEYS = {"eps_basic"}
+
+
 def series_display_unit(series: Series) -> DisplayUnit:
     """화면 금액 단위(D-17): 모든 연도·계정 금액이 나누어떨어지는 가장 큰 단위."""
-    amounts = [p.amount for year in series.values.values() for p in year.values()]
+    # 주당 값(기본주당이익, 원/주)은 금액 단위를 정하는 데 쓰지 않는다(C-67)
+    amounts = [p.amount for year in series.values.values() for key, p in year.items() if key not in PER_SHARE_KEYS]
     if not amounts:
         return DisplayUnit("원", 1)
     for divisor, name in _UNIT_CANDIDATES:
