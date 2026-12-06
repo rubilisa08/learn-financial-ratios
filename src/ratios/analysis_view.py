@@ -882,6 +882,30 @@ NO_YOY_KEYS = {"investing_cash_flow", "financing_cash_flow"}  # 음수가 흔해
 DASHBOARD_RATIOS = ("operating_margin", "net_margin", "roe", "debt_ratio")
 
 
+def range_position(values: dict[int, MetricValue], year: int) -> dict | None:
+    """최근 연도 값이 5년 최저~최고 사이 어디쯤인지(0~100). 핵심 타일의 가로 막대에 쓴다. 평가가 아니라 자기 기록 안의 위치다."""
+    ok = {y: v for y, v in values.items() if v.status == OK}
+    if year not in ok or len(ok) < 2:
+        return None
+    low_year = min(ok, key=lambda y: ok[y].value)
+    high_year = max(ok, key=lambda y: ok[y].value)
+    low, high = Decimal(ok[low_year].value), Decimal(ok[high_year].value)
+    position = 100 if high == low else int(((Decimal(ok[year].value) - low) / (high - low) * 100).quantize(Decimal("1"), ROUND_HALF_UP))
+    return {"position": position, "low": readable_display(ok[low_year]), "low_year": low_year,
+            "high": readable_display(ok[high_year]), "high_year": high_year, "years": len(ok)}
+
+
+def up_down(values: dict[int, MetricValue]) -> dict:
+    """전년보다 늘어난 해와 줄어든 해의 수(두 해 모두 값이 있을 때만 센다)."""
+    up = down = 0
+    for y, v in values.items():
+        prev = values.get(y - 1)
+        if prev is None or v.status != OK or prev.status != OK or v.value == prev.value:
+            continue
+        up, down = (up + 1, down) if v.value > prev.value else (up, down + 1)
+    return {"up": up, "down": down}
+
+
 def _yoy_cell(current, base) -> dict | None:
     """전년 대비 증감률. 금액의 전년 값이 0 이하이면 증감률을 내지 않는다."""
     if current is None or base is None:
@@ -890,7 +914,9 @@ def _yoy_cell(current, base) -> dict | None:
         return {"display": "전년 0 이하", "direction": None}
     change = Decimal(current - base) / Decimal(base)
     direction = "up" if change > 0 else "down" if change < 0 else "flat"
-    return {"display": _signed(_percent(change), change < 0), "direction": direction}
+    size = abs(change)
+    heat = 0 if size == 0 else 1 if size < Decimal("0.05") else 2 if size < Decimal("0.2") else 3  # 칸 색의 진하기
+    return {"display": _signed(_percent(change), change < 0), "direction": direction, "heat": heat}
 
 
 def statement_table(series: Series, metrics: dict, unit: DisplayUnit) -> dict:
@@ -1002,7 +1028,8 @@ def build_analysis(series: Series, context: dict, sources: dict[int, dict], prof
         m = metrics[key][year]
         summary.append({"metric_key": key, "name": METRICS[key][0].name, "year": year, "status": m.status,
                         "label": m.label, "display": value_display(m, unit), "readable": readable_display(m),
-                        "change": change_view(metrics[key], year, unit)})
+                        "change": change_view(metrics[key], year, unit),
+                        "range": range_position(metrics[key], year), "updown": up_down(metrics[key])})
     core = core_items(metrics, year)
     return {
         "header": {
@@ -1334,9 +1361,12 @@ def dividend_view(dividends: dict | None, years: list[int], fs_div: str) -> dict
         paid = [y for y in years if total["_values"].get(y) not in (None, 0)]
         if paid:
             facts.append(f"최근 {len(years)}년 가운데 {len(paid)}개 연도에 현금 배당을 했다.")
+    gauge = None
+    if payout and payout["_values"].get(latest) is not None:
+        gauge = {"value": str(payout["_values"][latest]), "label": f"{latest}년 {payout['label']}"}
     for r in rows:
         r.pop("_values")
-    return {"available": True, "rows": rows, "facts": facts, "sources": sources, "years": years,
+    return {"available": True, "rows": rows, "facts": facts, "sources": sources, "years": years, "gauge": gauge,
             "note": "DART \"배당에 관한 사항\"에 공시된 값을 그대로 보입니다(이 서비스가 계산하지 않음). 배당성향은 "
                     "현금배당금총액을 지배기업 소유주 몫 당기순이익으로 나눈 값이라, 카드의 당기순이익(비지배지분 포함)과 다를 수 있습니다. "
                     "주가가 필요한 배당수익률은 보이지 않습니다."}

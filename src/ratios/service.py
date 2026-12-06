@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from ratios.accounts import extract_accounts
-from ratios.analysis_view import build_analysis, compare_companies, export_facts, export_report, export_table
+from ratios.analysis_view import EXPLANATIONS, build_analysis, compare_companies, export_facts, export_report, export_table
 from ratios.examples import EXAMPLE_NOTE, EXAMPLES
 from ratios import assistant
 from ratios.calc import display_value
@@ -34,7 +34,11 @@ from ratios.display import (
     format_amount,
     infer_display_unit,
 )
-from ratios.metrics import apply_financial, compute_metrics, is_financial
+from ratios.glossary import CATEGORIES as GLOSSARY_CATEGORIES
+from ratios.glossary import META as GLOSSARY_META
+from ratios.glossary import TERMS
+from ratios.hangul import choseong
+from ratios.metrics import METRICS, apply_financial, compute_metrics, is_financial
 from ratios.store import FINISHED_RUN_STATUSES, Store, now
 from ratios.timeseries import ReportInput, SeriesError, build_series
 
@@ -137,6 +141,22 @@ class ReportService:
         limit = max(1, min(int(limit or 20), 20))
         return {"list_updated_at": self.store.companies_updated_at(),
                 "candidates": self.store.search_companies(query, limit=limit)}
+
+    def glossary(self) -> dict:
+        """용어 사전(C-61). 정의는 glossary.py에서만, 지표 용어의 비유와 산식은 지표 카드 설명에서 가져온다."""
+        terms = []
+        for name, entry in TERMS.items():
+            meta = GLOSSARY_META[name]
+            metric = METRICS[meta.metric][0] if meta.metric else None
+            terms.append({
+                "term": name, "category": meta.category, "basic": entry.basic, "intermediate": entry.intermediate,
+                "reviewed": entry.reviewed, "aliases": list(meta.aliases), "metric": meta.metric, "caution": meta.caution,
+                "analogy": EXPLANATIONS[meta.metric].analogy if meta.metric else None,
+                "formula": metric.formula if metric else None,
+                "choseong": choseong(name),
+            })
+        return {"categories": list(GLOSSARY_CATEGORIES), "terms": terms,
+                "note": "\"초안\" 표시가 있는 용어는 검토 전입니다. 정의는 학습용으로 쉽게 줄인 것입니다."}
 
     def examples(self) -> dict:
         """회사 고르기 화면의 학습 예시와 최근 본 회사(C-46). 회사 목록에 있는 상장사만 보인다."""

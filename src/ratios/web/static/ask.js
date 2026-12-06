@@ -31,6 +31,7 @@ function askItem(q) {
   }
   const badge = q.source === "ai" && q.checked ? "AI가 쓴 문장 · 숫자는 코드가 확인함" : "고정 안내";
   li.append(el("span", { class: "badge", text: q.reused ? `${badge} · 저장된 답` : badge }));
+  if (typeof linkTerms === "function") linkTerms(li.querySelector(".ask-a"));
   return li;
 }
 

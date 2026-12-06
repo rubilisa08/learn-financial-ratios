@@ -69,3 +69,9 @@ def test_fetch_dividends_params_and_no_data():
     empty = DartClient("a" * 40, transport=httpx.MockTransport(
         lambda r: httpx.Response(200, json={"status": "013", "message": "없음"}))).fetch_dividends("00126380", "2025")
     assert empty == []
+
+
+def test_payout_gauge_value_is_from_disclosure():
+    d = dividend_view({2025: {"rows": ROWS, "fetched_at": "x"}}, [2023, 2024, 2025], "CFS")
+    assert d["gauge"] == {"value": "25.10", "label": "2025년 현금배당성향(연결)"}
+    assert dividend_view({2025: {"rows": ROWS, "fetched_at": "x"}}, [2023, 2024, 2025], "OFS")["gauge"] is None

@@ -76,6 +76,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def companies(q: str = "", limit: int = 20):
         return service.search_companies(q, limit)
 
+    @app.get("/api/glossary")
+    def glossary():
+        return service.glossary()
+
     @app.get("/api/examples")
     def examples():
         return service.examples()

@@ -96,3 +96,24 @@ def test_relations_with_opposite_directions_and_financial():
     assert rel[1] == "영업이익률은 2024년 13.47%에서 2025년 12.58%로 0.90%p 내렸다."  # 100원당 금액이 같으면 덧붙이지 않는다
     kb, _ = _body("00688996", (2025,))
     assert _section(kb, "A")["relations"][0] == "2025년 영업이익은 5.87%, 당기순이익은 16.15% 늘었다. 당기순이익이 영업이익보다 빠르게 늘었다."
+
+
+# --- 참고 이미지 반영(C-62): 핵심 타일의 5년 범위 위치, 늘어난 해·줄어든 해, 요약표 칸 진하기 ---------------
+
+def test_summary_range_and_updown(samsung):
+    body, items = samsung
+    revenue = next(s for s in body["summary"] if s["metric_key"] == "revenue")
+    values = {p["year"]: p for p in next(c for s in body["sections"] for c in s["cards"] if c["metric_key"] == "revenue")["series"]}
+    # 매출액(원문): 2021 279.6조, 2022 302.2조, 2023 258.9조, 2024 300.9조, 2025 333.6조 → 2025년이 최고, 2023년이 최저
+    assert revenue["range"]["position"] == 100 and revenue["range"]["high_year"] == 2025 and revenue["range"]["low_year"] == 2023
+    assert revenue["range"]["low"] == values[2023]["readable"] and revenue["range"]["years"] == 5
+    assert revenue["updown"] == {"up": 3, "down": 1}
+
+
+def test_yoy_heat_levels(samsung):
+    rows = {r["key"]: r for r in samsung[0]["table"]["rows"]}
+    heat = {y["year"]: y.get("heat") for y in rows["revenue"]["yoy"]}
+    # 2022 +8.09%(5~20% → 2), 2023 -14.33%(→ 2), 2024 +16.20%(→ 2), 2025 +10.88%(→ 2)
+    assert heat == {2021: None, 2022: 2, 2023: 2, 2024: 2, 2025: 2}
+    oi = {y["year"]: y.get("heat") for y in rows["operating_income"]["yoy"]}
+    assert oi[2025] == 3  # +33.23%

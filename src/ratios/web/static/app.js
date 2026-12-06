@@ -384,5 +384,16 @@ document.addEventListener("click", (e) => {
   show(target.dataset.go);
 });
 
+// 색 테마(C-63): 밝은 테마가 기본이고, 고른 테마는 이 브라우저에 기억한다
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const button = $("theme-toggle");
+  button.textContent = theme === "dark" ? "라이트 모드" : "다크 모드";
+  button.setAttribute("aria-pressed", String(theme === "dark"));
+  try { localStorage.setItem("ratios.theme", theme); } catch { /* 저장이 막혀도 화면은 바뀐다 */ }
+}
+applyTheme(document.documentElement.dataset.theme === "dark" ? "dark" : "light");
+$("theme-toggle").addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+
 const linked = Number(new URLSearchParams(location.search).get("report"));
 if (linked > 0) openReport(linked); else show("list");

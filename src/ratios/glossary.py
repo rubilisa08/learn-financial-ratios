@@ -2,6 +2,8 @@
 
 DOCS05_TERMS는 docs/05 1절(2026-11-27 1차 검토 완료)의 입문·중급 정의를 그대로 옮겼다.
 ANALYSIS_TERMS는 분석 모드(docs/07)에서 새로 쓰는 용어의 초안이다. 사용자 검토 전이다(DECISIONS.md C-38).
+DICTIONARY_TERMS는 용어 사전(C-61)에서 더한 초안이다. META는 용어마다 분류, 화면 문장에서 알아볼 다른 이름, 같은 이름의 지표,
+읽을 때 주의할 점을 담는다.
 """
 
 from __future__ import annotations
@@ -80,7 +82,108 @@ ANALYSIS_TERMS: dict[str, Term] = {
               "(당해 값 − 전년 값) ÷ 전년 값. 전년 값이 0 이하이면 비율이 의미를 잃어 산출하지 않는다.", False),
 }
 
-TERMS: dict[str, Term] = {**DOCS05_TERMS, **ANALYSIS_TERMS}
+# 용어 사전(C-61)에서 새로 넣은 용어의 초안. 지표 이름, 재무제표 이름, 배당·공시 용어. 사용자 검토 전이다.
+DICTIONARY_TERMS: dict[str, Term] = {
+    "재무상태표": _t("한 시점(보통 연말)에 회사가 가진 것(자산)과 갚을 것(부채), 주주 몫(자본)을 보여 주는 표.",
+                  "보고기간 말 현재의 자산·부채·자본을 나타내는 재무제표. 자산 = 부채 + 자본.", False),
+    "손익계산서": _t("1년 동안 얼마를 팔고, 비용을 빼고, 얼마를 남겼는지 보여 주는 표.",
+                  "회계기간의 수익과 비용, 그 차이인 이익을 나타내는 재무제표.", False),
+    "현금흐름표": _t("1년 동안 현금이 어디서 들어오고 어디로 나갔는지 영업·투자·재무 세 갈래로 보여 주는 표.",
+                  "회계기간의 현금 유입·유출을 영업활동, 투자활동, 재무활동으로 나누어 나타내는 재무제표.", False),
+    "매출원가": _t("판 물건을 만들거나 사 오는 데 직접 든 돈.", "매출액에 대응하는 제품·상품의 원가.", False),
+    "판매비와관리비": _t("물건을 파는 데 든 돈(광고비 등)과 회사를 운영하는 데 든 돈(월급, 임차료 등).",
+                     "판매활동과 일반관리활동에서 생긴 비용. 매출액 − 매출원가 − 판매비와관리비 = 영업이익.", False),
+    "감가상각비": _t("오래 쓰는 설비의 값을 쓰는 기간에 나누어 비용으로 잡은 것. 그해에 실제로 현금이 나가지는 않는다.",
+                  "유형자산의 취득원가를 내용연수에 걸쳐 체계적으로 배분한 비용.", False),
+    "운전자본": _t("장사를 돌리는 데 묶여 있는 돈. 받을 돈과 재고는 늘수록, 줄 돈은 줄수록 현금이 묶인다.",
+                "매출채권·재고자산 등 영업 관련 유동자산에서 매입채무 등 영업 관련 유동부채를 뺀 금액.", False),
+    "ROE": _t("주주가 맡긴 몫(자본)으로 1년 동안 순이익을 얼마나 냈는지 보는 비율.",
+              "당기순이익 ÷ 평균 자본총계 × 100. 자기자본이익률.", False),
+    "ROA": _t("회사가 가진 모든 것(자산)으로 1년 동안 순이익을 얼마나 냈는지 보는 비율.",
+              "당기순이익 ÷ 평균 자산총계 × 100. 총자산이익률.", False),
+    "영업이익률": _t("매출 100원 가운데 본업으로 남긴 이익이 몇 원인지.", "영업이익 ÷ 매출액 × 100.", False),
+    "순이익률": _t("매출 100원 가운데 모든 비용과 세금을 빼고 남은 돈이 몇 원인지.", "당기순이익 ÷ 매출액 × 100.", False),
+    "부채비율": _t("주주의 몫 100원마다 갚아야 할 돈이 몇 원인지.", "부채총계 ÷ 자본총계 × 100.", False),
+    "유동비율": _t("1년 안에 갚을 빚 100원마다 1년 안에 현금이 될 자산이 몇 원인지.", "유동자산 ÷ 유동부채 × 100.", False),
+    "자기자본비율": _t("회사가 가진 것 100원 가운데 주주의 몫이 몇 원인지.", "자본총계 ÷ 자산총계 × 100.", False),
+    "현금배당성향": _t("순이익 100원 가운데 몇 원을 주주에게 현금 배당으로 나눴는지.",
+                    "현금배당금총액 ÷ 지배기업 소유주지분 당기순이익 × 100. DART \"배당에 관한 사항\"에 공시된 값.", False),
+    "주당 현금배당금": _t("주식 한 주를 가진 주주가 받은 현금 배당.", "현금배당금을 배당 대상 주식 수로 나눈 금액. 보통주와 우선주가 다를 수 있다.", False),
+    "현금배당금총액": _t("한 해 동안 주주에게 현금으로 준 배당의 합계.", "사업연도 결산으로 지급하기로 한 현금배당금의 총액.", False),
+    "사업보고서": _t("상장회사가 1년에 한 번 회사의 사업과 재무를 정리해 내는 공식 보고서. 이 서비스의 숫자는 여기서 온다.",
+                  "자본시장법에 따라 사업연도 종료 후 90일 안에 금융위원회와 거래소에 제출하는 정기보고서.", False),
+    "주요사항보고서": _t("증자, 자기주식 취득, 합병처럼 회사에 중요한 일이 생겼을 때 바로 내는 공시.",
+                     "자본시장법이 정한 주요 사항이 발생했을 때 제출하는 보고서.", False),
+    "기재정정": _t("이미 낸 공시의 내용을 고쳐 다시 낸 것. 숫자가 바뀌었을 수 있다.",
+                "제출한 보고서의 기재 내용을 정정하여 다시 제출한 공시. 제목 앞에 [기재정정]이 붙는다.", False),
+    "접수번호": _t("DART에 공시가 접수될 때 붙는 14자리 번호. 이 번호로 원문을 찾을 수 있다.",
+                "전자공시시스템 접수번호(rcept_no). 원문 주소는 dart.fss.or.kr/dsaf001/main.do?rcpNo=접수번호.", False),
+}
+
+TERMS: dict[str, Term] = {**DOCS05_TERMS, **ANALYSIS_TERMS, **DICTIONARY_TERMS}
+
+
+@dataclass(frozen=True)
+class TermMeta:
+    category: str
+    aliases: tuple[str, ...] = ()  # 화면 문장에서 이 용어로 알아볼 다른 이름
+    metric: str | None = None  # 같은 이름의 지표 카드(이 회사의 값을 보여 줄 때)
+    caution: str | None = None  # 읽을 때 주의할 점(업종 등)
+
+
+CATEGORIES = ("기본 개념", "재무상태표", "손익계산서", "현금흐름", "비율·지표", "배당", "공시")
+_FIN = "금융회사는 고객 예금이나 보험 계약이 부채에 들어 있어 제조업과 같은 기준으로 읽지 않는다."
+META: dict[str, TermMeta] = {
+    "유동자산": TermMeta("재무상태표", metric=None, caution="금융회사의 재무상태표는 유동·비유동으로 나뉘지 않아 이 항목이 없을 수 있다."),
+    "유동부채": TermMeta("재무상태표"),
+    "자산총계": TermMeta("재무상태표"),
+    "부채총계": TermMeta("재무상태표"),
+    "자본총계": TermMeta("재무상태표", aliases=("평균 자본총계",)),
+    "매출액": TermMeta("손익계산서", metric="revenue", caution="금융지주는 손익계산서에 '매출액' 항목을 따로 두지 않는다."),
+    "영업이익": TermMeta("손익계산서", metric="operating_income"),
+    "당기순이익": TermMeta("손익계산서", metric="net_income"),
+    "당기 · 전기": TermMeta("기본 개념"),
+    "기초 · 기말": TermMeta("기본 개념"),
+    "평균 잔액": TermMeta("기본 개념"),
+    "연결재무제표": TermMeta("기본 개념"),
+    "별도재무제표": TermMeta("기본 개념"),
+    "지배기업 소유주지분": TermMeta("기본 개념"),
+    "비지배지분": TermMeta("기본 개념"),
+    "퍼센트포인트(%p)": TermMeta("기본 개념", aliases=("퍼센트포인트",)),
+    "재무레버리지": TermMeta("비율·지표"),
+    "완전자본잠식": TermMeta("재무상태표", aliases=("자본잠식",)),
+    "영업활동현금흐름": TermMeta("현금흐름", metric="operating_cash_flow"),
+    "투자활동현금흐름": TermMeta("현금흐름", metric="investing_cash_flow"),
+    "재무활동현금흐름": TermMeta("현금흐름", metric="financing_cash_flow"),
+    "자본적 지출(CAPEX)": TermMeta("현금흐름", aliases=("자본적 지출", "CAPEX"), metric="capex"),
+    "잉여현금흐름(FCF)": TermMeta("현금흐름", aliases=("잉여현금흐름", "FCF"), metric="fcf"),
+    "차입금": TermMeta("재무상태표", aliases=("총차입금",), metric="total_borrowings"),
+    "현금및현금성자산": TermMeta("재무상태표", metric="cash_and_equivalents"),
+    "성장률": TermMeta("비율·지표"),
+    "재무상태표": TermMeta("기본 개념"),
+    "손익계산서": TermMeta("기본 개념"),
+    "현금흐름표": TermMeta("기본 개념"),
+    "매출원가": TermMeta("손익계산서"),
+    "판매비와관리비": TermMeta("손익계산서"),
+    "감가상각비": TermMeta("손익계산서"),
+    "운전자본": TermMeta("현금흐름", aliases=("운전자본 변동",)),
+    "ROE": TermMeta("비율·지표", aliases=("자기자본이익률",), metric="roe"),
+    "ROA": TermMeta("비율·지표", aliases=("총자산이익률",), metric="roa", caution="금융회사는 자산 규모가 커서 ROA가 제조업보다 낮게 나오는 것이 보통이다."),
+    "영업이익률": TermMeta("비율·지표", metric="operating_margin"),
+    "순이익률": TermMeta("비율·지표", metric="net_margin"),
+    "부채비율": TermMeta("비율·지표", metric="debt_ratio", caution=_FIN),
+    "유동비율": TermMeta("비율·지표", metric="current_ratio"),
+    "자기자본비율": TermMeta("비율·지표", metric="equity_ratio"),
+    "현금배당성향": TermMeta("배당", aliases=("배당성향",)),
+    "주당 현금배당금": TermMeta("배당", aliases=("주당 배당금",)),
+    "현금배당금총액": TermMeta("배당"),
+    "사업보고서": TermMeta("공시"),
+    "주요사항보고서": TermMeta("공시"),
+    "기재정정": TermMeta("공시", aliases=("정정공시",)),
+    "접수번호": TermMeta("공시"),
+}
+assert set(META) == set(TERMS), set(META) ^ set(TERMS)
+assert all(m.category in CATEGORIES for m in META.values())
 
 
 def definition(term: str, level: str = "basic") -> str:
