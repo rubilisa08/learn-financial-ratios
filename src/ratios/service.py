@@ -24,6 +24,7 @@ from ratios.examples import EXAMPLE_NOTE, EXAMPLES
 from ratios import assistant
 from ratios.calc import display_value
 from ratios.calc import BalanceCheckError, compute_ratios
+from ratios.learn import NUMERIC_FIELDS, learn_detail
 from ratios.config import ConfigError, get_dart_api_key
 from ratios.dart import FS_DIVS, NEXT_ACTION, DartClient, DartError, DartErrorKind
 from ratios.display import (
@@ -730,11 +731,16 @@ class ReportService:
         context = {"corp_name": report["corp_name"], "bsns_year": report["bsns_year"],
                    "report_name": header["report_name"], "fs_div_name": header["fs_div_name"]}
         cards = build_cards(results, unit, context)
+        names = {card["ratio_key"]: card["name"] for card in cards}
+        for card in cards:  # 자세히 알아보기(C-74)
+            card["learn"] = learn_detail(card["ratio_key"], results[card["ratio_key"]], accounts, unit, names)
         if report["feature_stage"] != "v1":
-            # v2 이상은 학습자가 풀기 전에는 값을 보내지 않는다(API_SPEC 1절, C-23).
+            # v2 이상은 학습자가 풀기 전에는 값을 보내지 않는다(API_SPEC 1절, C-23). 뜻·주의할 점·다음 지표는 값이 없어 남긴다
             for card in cards:
                 for key in HIDDEN_CARD_FIELDS:
                     card[key] = None
+                for key in NUMERIC_FIELDS:
+                    card["learn"][key] = None
         body["cards"] = cards
         return body
 

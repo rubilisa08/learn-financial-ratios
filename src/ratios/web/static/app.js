@@ -353,13 +353,15 @@ function renderReport(data) {
 
 function renderCard(c) {
   const title = el("h3", {}, el("span", { text: c.name }));
-  const card = el("article", { class: "card" }, title, el("div", { class: "formula muted", text: `산식  ${c.formula_text}` }));
+  const card = el("article", { class: "card", id: `learn-${c.ratio_key}` }, title, el("div", { class: "formula muted", text: `산식  ${c.formula_text}` }));
   if (c.unavailable) {
     card.append(el("div", { class: "unavailable", text: c.unavailable.message }));
+    if (c.learn) card.append(learnBox(c.learn));
     return card;
   }
   if (!c.value) {
     card.append(el("div", { class: "muted", text: "값은 직접 계산해 본 뒤에 열립니다." }));
+    if (c.learn) card.append(learnBox(c.learn));
     return card;
   }
   title.append(el("span", { class: "value" }, document.createTextNode(c.value.display),
@@ -371,7 +373,66 @@ function renderCard(c) {
     catch { copy.textContent = "직접 선택해 복사해 주세요"; }
   });
   card.append(el("div", { class: "fact" }, el("p", { text: c.fact_sentence }), copy));
+  if (c.learn) card.append(learnBox(c.learn));
   return card;
+}
+
+/** 자세히 알아보기(C-74): 뜻 → 쉬운 해석 → 분자·분모 → 이번 변화 → 주의할 점 → 다음 지표. 문장과 막대 길이는 모두 서버가 준다. */
+function learnBox(L) {
+  const body = el("div", { class: "learn-body", hidden: "" });
+  const toggle = el("button", { type: "button", class: "learn-toggle", "aria-expanded": "false", text: "자세히 알아보기 ▾" });
+  toggle.addEventListener("click", () => {
+    body.hidden = !body.hidden;
+    toggle.setAttribute("aria-expanded", String(!body.hidden));
+    toggle.textContent = body.hidden ? "자세히 알아보기 ▾" : "접기 ▴";
+  });
+  const section = (no, title, ...children) => el("section", { class: "learn-step" },
+    el("h4", {}, el("span", { class: "learn-no", text: String(no) }), document.createTextNode(title)), ...children);
+  let no = 1;
+  body.append(section(no++, "이 지표는 무엇인가요?", el("p", { text: L.meaning })));
+  if (L.plain) body.append(section(no++, "쉽게 이해하기", el("p", { class: "learn-plain", text: L.plain })));
+  if (L.parts) {
+    const part = (p, role) => el("div", { class: "learn-part" },
+      el("span", { class: "learn-role", text: role }), el("strong", { text: p.name }),
+      el("span", { class: "learn-amount", text: `${p.display} ${p.unit}` }), el("span", { class: "muted", text: `(${p.readable})` }),
+      el("p", { class: "learn-about", text: p.about }));
+    const frac = el("div", { class: "learn-frac" }, part(L.parts.numerator, "분자"), el("div", { class: "learn-div", text: "÷" }), part(L.parts.denominator, "분모"));
+    const kids = [frac];
+    if (L.parts.bars) {
+      const bars = el("div", { class: "learn-bars", role: "img", "aria-label": L.parts.bars.labels.map((t, i) => `${t} ${L.parts.bars.amounts[i]}`).join(", ") });
+      L.parts.bars.labels.forEach((label, i) => {
+        const fill = el("span", { class: `learn-fill b${i}` });
+        fill.style.width = `${L.parts.bars.widths[i]}%`;
+        bars.append(el("div", { class: "learn-bar" }, el("span", { class: "learn-bar-label", text: label }),
+          el("span", { class: "learn-track" }, fill), el("span", { class: "learn-bar-amount", text: L.parts.bars.amounts[i] })));
+      });
+      kids.push(bars);
+    }
+    body.append(section(no++, "계산 원리", el("p", { class: "muted", text: `산식  ${L.formula}` }), ...kids));
+  }
+  if (L.change) {
+    const kids = [el("p", { class: "learn-headline", text: L.change.headline })];
+    if (L.change.steps.length) {
+      kids.push(el("table", { class: "learn-table" },
+        el("thead", {}, el("tr", {}, ...["", "항목", "전기", "당기", "변화율"].map((t) => el("th", { text: t })))),
+        el("tbody", {}, ...L.change.steps.map((s) => el("tr", {},
+          el("td", { class: "muted", text: s.role }), el("td", { text: s.name }), el("td", { text: s.before }), el("td", { text: s.after }),
+          el("td", { class: s.direction || "", text: s.change || "-" }))))));
+    }
+    if (L.change.point) kids.push(el("p", { class: "learn-point", text: L.change.point }));
+    kids.push(el("p", { class: "muted learn-note", text: "숫자 사이의 관계만 적었습니다. 금액이 변한 사업상 이유는 사업보고서 \"II. 사업의 내용\"과 경영진단 의견에서 확인하세요." }));
+    body.append(section(no++, "이번 변화 쪼개 보기", ...kids));
+  }
+  if (L.cautions.length) body.append(section(no++, "볼 때 주의할 점", el("ul", {}, ...L.cautions.map((t) => el("li", { text: t })))));
+  body.append(section(no++, "다음에 볼 지표", el("ul", { class: "learn-next" }, ...L.next.map((n) => {
+    const go = el("a", { href: `#learn-${n.ratio_key}`, text: n.name });
+    go.addEventListener("click", () => {
+      const box = document.querySelector(`#learn-${n.ratio_key} .learn-body`);
+      if (box && box.hidden) box.parentElement.querySelector(".learn-toggle").click();
+    });
+    return el("li", {}, go, document.createTextNode(` · ${n.why}`));
+  }))));
+  return el("div", { class: "learn" }, toggle, body);
 }
 
 $("cancel-run").addEventListener("click", async () => {

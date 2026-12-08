@@ -772,3 +772,44 @@ main:has(#analysis-body:not([hidden])) { max-width: 1240px; }
 .rpt-main .kpi { overflow: hidden; }
 .kpi-foot .kpi-range { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .kpi-foot .spark { width: 72px; }
+
+/* ====== C-74 학습 카드 '자세히 알아보기' ====== */
+.learn { border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 8px; }
+.learn-toggle { background: none; border: 1px solid var(--line); color: var(--accent); font-weight: 600; padding: 4px 10px; border-radius: 6px; cursor: pointer; }
+.learn-body { display: grid; gap: 14px; margin-top: 12px; }
+.learn-body[hidden] { display: none; }
+.learn-step h4 { margin: 0 0 6px; font-size: .95rem; display: flex; align-items: center; gap: 8px; }
+.learn-step p { margin: 4px 0; line-height: 1.6; }
+.learn-no { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--c1-soft); color: var(--accent); font-size: .75rem; font-weight: 700; }
+.learn-plain { background: var(--note-bg, var(--bg)); border-left: 3px solid var(--accent); padding: 8px 10px; border-radius: 4px; }
+.learn-frac { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 8px; align-items: stretch; }
+.learn-div { align-self: center; font-size: 1.4rem; color: var(--muted); }
+.learn-part { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.learn-role { font-size: .75rem; color: var(--muted); width: 100%; }
+.learn-amount { font-variant-numeric: tabular-nums; }
+.learn-about { width: 100%; font-size: .85rem; color: var(--muted); margin: 4px 0 0 !important; }
+.learn-bars { display: grid; gap: 6px; margin-top: 8px; }
+.learn-bar { display: grid; grid-template-columns: 9em minmax(0,1fr) auto; gap: 8px; align-items: center; font-size: .85rem; }
+.learn-track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+.learn-fill { display: block; height: 100%; border-radius: 4px; }
+.learn-fill.b0 { background: var(--c1); }
+.learn-fill.b1 { background: var(--c2); }
+.learn-bar-amount { font-variant-numeric: tabular-nums; color: var(--muted); }
+.learn-headline { font-weight: 600; }
+.learn-table { width: 100%; border-collapse: collapse; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.learn-table th, .learn-table td { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: right; }
+.learn-table th:nth-child(-n+2), .learn-table td:nth-child(-n+2) { text-align: left; }
+.learn-table td.up { color: var(--up); } .learn-table td.down { color: var(--down); }
+.learn-point { background: var(--bg); padding: 8px 10px; border-radius: 6px; }
+.learn-note { font-size: .8rem; }
+.learn-step ul { margin: 0; padding-left: 1.2em; line-height: 1.6; }
+.learn-next a { font-weight: 600; }
+@media (max-width: 640px) {
+  .learn-frac { grid-template-columns: minmax(0,1fr); }
+  .learn-div { justify-self: center; }
+  .learn-bar { grid-template-columns: 6.5em minmax(0,1fr) auto; }
+}
+/* 좁은 화면에서 펼친 설명이 카드 폭을 밀어내지 않게 한다. 표만 옆으로 넘긴다 */
+.learn, .learn-body, .learn-step { min-width: 0; }
+.learn-step { overflow-x: auto; }
+.learn-table td, .learn-table th { white-space: nowrap; }
