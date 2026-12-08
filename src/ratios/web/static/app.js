@@ -392,9 +392,21 @@ $("refresh").addEventListener("click", async () => {
 // --- 공통 이동 --------------------------------------------------------------------
 document.addEventListener("click", (e) => {
   const target = e.target.closest("[data-go]");
-  if (!target) return;
+  if (target) {
+    e.preventDefault();
+    show(target.dataset.go);
+    return;
+  }
+  // 같은 화면 안의 바로가기(#구역)는 방문 기록을 새로 쌓지 않는다(C-73). 쌓으면 그 기록에는 화면 정보가 없어서
+  // "← 이전"이나 브라우저 뒤로 가기를 누를 때 목록으로 가 버렸다
+  const link = e.target.closest('a[href^="#"]');
+  if (!link || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const hash = link.getAttribute("href");
+  const dest = hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+  if (!dest) return;
   e.preventDefault();
-  show(target.dataset.go);
+  dest.scrollIntoView({ block: "start" });
+  history.replaceState(history.state, "", `${location.pathname}${location.search}${hash}`);
 });
 
 // 색 테마(C-63): 밝은 테마가 기본이고, 고른 테마는 이 브라우저에 기억한다
@@ -415,6 +427,8 @@ function depth() {
 
 window.addEventListener("popstate", (e) => {
   const s = e.state;
+  const inUrl = Number(new URLSearchParams(location.search).get("report"));
+  if (!s && inUrl > 0) return; // 화면 정보 없는 기록(예전에 쌓인 #구역 기록)은 지금 리포트에 그대로 둔다
   if (s && s.view === "report" && s.reportId) openReport(s.reportId, { fromHistory: true });
   else if (s && s.view && s.view !== "report" && (s.view !== "options" || state.company)) show(s.view, { fromHistory: true });
   else show("list", { fromHistory: true });
